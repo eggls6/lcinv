@@ -14,12 +14,12 @@ rotation period and shape, with uncertainties.
 It reads Rubin-style lightcurve files and MPC ADES files directly and gets the viewing geometry
 from JPL Horizons.
 
-**Documentation:** https://USER.github.io/lcinv/ (sources in [`docs/`](docs/)).
+**Documentation:** https://eggls6.github.io/lcinv/ (sources in [`docs/`](docs/)).
 
 ## Install
 
 ```bash
-git clone https://github.com/USER/lcinv.git
+git clone https://github.com/eggls6/lcinv.git
 cd lcinv
 pip install -r requirements.txt        # or: pip install -e ".[netcdf,test]"
 ```
