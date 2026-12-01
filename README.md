@@ -25,7 +25,7 @@ pip install -r requirements.txt        # or: pip install -e ".[netcdf,test]"
 ```
 
 Python 3.10 or newer. JAX runs on CPU out of the box; for NVIDIA GPUs install the CUDA build of
-JAX. See [Installation](https://USER.github.io/lcinv/getting-started/installation/).
+JAX. See [Installation](https://eggls6.github.io/lcinv/getting-started/installation/).
 
 ## Quickstart
 
@@ -44,9 +44,9 @@ python run_hybrid.py data/K03Q21N.lc --designation K03Q21N --location X05 --cach
     --map-iter 800 --device cpu --outdir runs/K03Q21N_quick_hybrid
 ```
 
-The [Quickstart](https://USER.github.io/lcinv/getting-started/quickstart/) walks through the
+The [Quickstart](https://eggls6.github.io/lcinv/getting-started/quickstart/) walks through the
 output; production settings and their results are in
-[Reference results](https://USER.github.io/lcinv/examples/reference-results/).
+[Reference results](https://eggls6.github.io/lcinv/examples/reference-results/).
 
 ## What is in the repository
 
