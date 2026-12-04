@@ -1,0 +1,188 @@
+{
+"flag": 1,
+"version": 2.1,
+"data": [
+{
+"identity": {
+"name": "Eugenia",
+"number": 45
+},
+"datacloud": {
+"diamalbedo": [
+{
+"id": 180562,
+"num": 45,
+"name": "Eugenia",
+"diameter": 138.44,
+"method": "NEATM",
+"shortbib": "Masiero+2020b",
+"bibref": "2020PSJ.....1....5M",
+"err_diameter_up": 40.24,
+"err_diameter_down": -40.24
+},
+{
+"id": 180563,
+"num": 45,
+"name": "Eugenia",
+"diameter": 149.58,
+"method": "NEATM",
+"shortbib": "Nugent+2016",
+"bibref": "2016AJ....152...63N",
+"err_diameter_up": 33.47,
+"err_diameter_down": -33.47
+},
+{
+"id": 180564,
+"num": 45,
+"name": "Eugenia",
+"diameter": 157.4,
+"method": "STM",
+"shortbib": "Lim+2005",
+"bibref": "2005Icar..173..385L",
+"err_diameter_up": 10,
+"err_diameter_down": -10
+},
+{
+"id": 180565,
+"num": 45,
+"name": "Eugenia",
+"diameter": 172,
+"method": "LC+IM",
+"shortbib": "Hanuš+2013c",
+"bibref": "2013Icar..226.1045H",
+"err_diameter_up": 16,
+"err_diameter_down": -16
+},
+{
+"id": 180566,
+"num": 45,
+"name": "Eugenia",
+"diameter": 175.21,
+"method": "NEATM",
+"shortbib": "Masiero+2020b",
+"bibref": "2020PSJ.....1....5M",
+"err_diameter_up": 44.6,
+"err_diameter_down": -44.6
+},
+{
+"id": 180567,
+"num": 45,
+"name": "Eugenia",
+"diameter": 177.04,
+"method": "NEATM",
+"shortbib": "Alí-Lagoa+2018",
+"bibref": "2018A&A...612A..85A",
+"err_diameter_up": 17.7,
+"err_diameter_down": -17.7
+},
+{
+"id": 180568,
+"num": 45,
+"name": "Eugenia",
+"diameter": 179.299,
+"method": "OCC",
+"shortbib": "Herald+2019",
+"bibref": "2019pdss.data....3H"
+},
+{
+"id": 180569,
+"num": 45,
+"name": "Eugenia",
+"diameter": 180.439,
+"method": "OCC",
+"shortbib": "Herald+2019",
+"bibref": "2019pdss.data....3H",
+"err_diameter_up": 3.8,
+"err_diameter_down": -3.8
+},
+{
+"id": 180570,
+"num": 45,
+"name": "Eugenia",
+"diameter": 181.92,
+"method": "NEATM",
+"shortbib": "Nugent+2015",
+"bibref": "2015ApJ...814..117N",
+"err_diameter_up": 59.39,
+"err_diameter_down": -59.39
+},
+{
+"id": 180571,
+"num": 45,
+"name": "Eugenia",
+"diameter": 183.57,
+"method": "NEATM",
+"shortbib": "Usui+2011",
+"bibref": "2011PASJ...63.1117U",
+"err_diameter_up": 2.85,
+"err_diameter_down": -2.85
+},
+{
+"id": 180572,
+"num": 45,
+"name": "Eugenia",
+"diameter": 186,
+"method": "ADAM",
+"shortbib": "Hanuš+2017b",
+"bibref": "2017A&A...601A.114H",
+"err_diameter_up": 4,
+"err_diameter_down": -4
+},
+{
+"id": 180573,
+"num": 45,
+"name": "Eugenia",
+"diameter": 188,
+"method": "ADAM",
+"shortbib": "Vernazza+2021",
+"bibref": "2021A&A...654A..56V",
+"err_diameter_up": 2,
+"err_diameter_down": -2
+},
+{
+"id": 180574,
+"num": 45,
+"name": "Eugenia",
+"diameter": 190,
+"method": "OCC",
+"shortbib": "Herald+2019",
+"bibref": "2019pdss.data....3H",
+"err_diameter_up": 21.974,
+"err_diameter_down": -21.974
+},
+{
+"id": 180575,
+"num": 45,
+"name": "Eugenia",
+"diameter": 191.081,
+"method": "OCC",
+"shortbib": "Herald+2019",
+"bibref": "2019pdss.data....3H"
+},
+{
+"id": 180576,
+"num": 45,
+"name": "Eugenia",
+"diameter": 193.701,
+"method": "STM",
+"shortbib": "Ryan+2010",
+"bibref": "2010AJ....140..933R",
+"err_diameter_up": 19.39,
+"err_diameter_down": -19.39
+},
+{
+"id": 180577,
+"num": 45,
+"name": "Eugenia",
+"diameter": 198,
+"method": "TPM",
+"shortbib": "MacLennan+2022b",
+"bibref": "2022PSJ.....3...47M",
+"err_diameter_up": 20,
+"err_diameter_down": -20
+}
+]
+}
+}
+]
+}

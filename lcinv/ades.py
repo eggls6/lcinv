@@ -289,7 +289,13 @@ def opts_from_args(a):
 
 
 def designation_from_file(path):
-    """The ``permID`` / ``provID`` of an ADES file, or None for other formats."""
+    """The ``permID`` / ``provID`` of an ADES file (the first ADES file of a list), or None."""
+    if isinstance(path, (list, tuple)):
+        for p in path:
+            d = designation_from_file(p)
+            if d is not None:
+                return d
+        return None
     if not is_ades(path):
         return None
     return read_ades(path, min_group=1).loc[0, "designation"]

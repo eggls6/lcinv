@@ -60,7 +60,8 @@ def main():
               bc_prior=tuple(pri["bc"]) if pri["bc"] else None,
               exptime=D["exptime"], smear_nodes=args.get("smear_nodes"),
               smear_P_h=summ["period_search"]["P_best_h"],
-              c_lambert=args.get("c_lambert", 0.1), fit_cl=args.get("fit_cl", False))
+              c_lambert=args.get("c_lambert", 0.1), fit_cl=args.get("fit_cl", False),
+              absolute=args.get("absolute_spec"))
     base = (D["t"], D["mag"], D["err"], D["band_idx"], D["alpha"], D["e_sun"], D["e_obs"])
     Mc = ConvexInversion(*base, nfacets=args["nfacets"], **kw)
     Mf = ConvexInversion(*base, nfacets=a.nfacets, **kw)

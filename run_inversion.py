@@ -4,12 +4,18 @@
   python run_inversion.py data/K03Q21N.lc --designation K03Q21N --location X05 \
       --nlive 400 --period-prior gaussian --ab-prior lower --outdir results/K03Q21N
 
+  # absolute photometry with a size prior, survey data plus DAMIT lightcurves (damit_fetch.py)
+  python run_inversion.py data/45_ades.csv data/damit/45/lightcurves_lcinv.csv --designation 45 \
+      --absolute --size-prior auto --outdir results/45_abs
+
 Steps
   1. geometry from JPL Horizons (astroquery; cached CSV in --cache-dir), light-time corrected
   2. multiband Fourier period search, period uncertainty, amplitude -> a/b prior
   3. JAX convex model, Laplace-marginalised shape, jitter
   4. dynesty nested sampling over (lambda, beta, P, ln sigma_jit)
   5. posterior shape ensemble, Minkowski reconstruction, OBJ files, figures, summary.json
+  With --absolute: H, G1, G2 phase function, colours, calibration offsets, diameter and albedo
+  (lcinv.absphot, lcinv.physpriors), reported under "absolute" in summary.json.
 """
 import sys
 
@@ -37,9 +43,10 @@ from lcinv import cohesion, fitstats  # noqa: E402
 def parse(argv=None):
     """Parse the options of run_inversion.py (argv: list of arguments, default sys.argv)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("lc",
-                   help="lightcurve file: Rubin-style .lc/.csv with epoch, mag, err, band (and "
-                        "optional geometry), or an MPC ADES CSV/PSV/XML file")
+    p.add_argument("lc", nargs="+",
+                   help="lightcurve file(s): Rubin-style .lc/.csv with epoch, mag, err, band (and "
+                        "optional geometry), an MPC ADES CSV/PSV/XML file, or a converted DAMIT table "
+                        "(damit_fetch.py); several files are merged")
     p.add_argument("--designation", default=None, help="e.g. K03Q21N (packed) or 2003 QN21")
     p.add_argument("--location", default="X05", help="MPC observatory code (X05 = Rubin)")
     p.add_argument("--cache-dir", default="data",
@@ -129,6 +136,8 @@ def parse(argv=None):
     _ades.add_cli_arguments(p)
     from lcinv import cohesion as _co
     _co.add_cli_arguments(p)
+    from lcinv import physpriors as _pp
+    _pp.add_cli_arguments(p)
     jaxenv.add_cli_arguments(p, worker=True)
     p.add_argument("--resume", action="store_true",
                    help="finish from <outdir>/dynesty.save instead of starting a new run")
@@ -137,6 +146,8 @@ def parse(argv=None):
     p.add_argument("--n-post", type=int, default=150, help="posterior draws for shapes/curves")
     p.add_argument("--n-obj", type=int, default=30, help="posterior shape OBJ files to write")
     a = p.parse_args(argv)
+    if a.absolute:
+        _pp.exclude_thermal(a)
     if a.n_inner is None:
         a.n_inner = 400 if (a.fit_tau or a.tau0 > 0.8) else 80
     if a.designation is None:
@@ -144,6 +155,35 @@ def parse(argv=None):
         if a.designation is None:
             p.error("--designation is required for non-ADES lightcurves")
     return a
+
+
+def absolute_summary(M, ens, spec, v_ml, f_ml, o_ml, seed=11):
+    """Posterior of the absolute-photometry quantities from the shape ensemble.
+
+    For each ensemble member (a spin state with a shape and (G1, G2) drawn from the Laplace
+    approximation) one draw of gamma = (ln D_eff, ln p_V, colours, offsets) is taken from its
+    conditional Gaussian N(gamma_hat, A^-1); D_vol uses the ellipsoid approximation of
+    D_eff / D_vol of the drawn shape. The max-likelihood shape's exact ratio (Minkowski mesh) is
+    reported alongside.
+    """
+    from lcinv import absphot, photometry as ph
+    rng = np.random.default_rng(seed)
+    g = np.array([absphot.draw_gamma(rng, np.asarray(b), np.asarray(A))[0]
+                  for b, A in zip(ens["gamma"], ens["Aprec"])])
+    out = absphot.summarise((g, np.asarray(ens["ln_k"])), spec, "eff")
+    G = np.array([ph.g_from_u(c[M.k], c[M.k + 1]) for c in ens["c_draw"]])
+    q = lambda x: [float(v) for v in np.nanpercentile(x, [16, 50, 84])]
+    out["G1"], out["G2"] = q(G[:, 0]), q(G[:, 1])
+    vol = mk.volume(v_ml, f_ml)
+    if vol > 0:
+        area = mk.surface_area(v_ml, f_ml)
+        out["max_likelihood_shape_D_eff_over_D_vol"] = float(np.sqrt(area / (4 * np.pi)) /
+                                                             (3 * vol / (4 * np.pi)) ** (1 / 3))
+    out["priors"] = dict(size=spec.size, albedo=spec.albedo, G=spec.G)
+    out["note"] = ("H_V_eff, D_eff: sphere with the same mean projected area as the convex model (the size a "
+                   "thermal model fits); D_vol: volume-equivalent (ellipsoid approximation); D and pV "
+                   "are separated only by the size and albedo priors, H_V by the data")
+    return out
 
 
 def main():
@@ -215,12 +255,18 @@ def main():
     bc_spec = None if a.bc_prior == "none" else (a.bc_prior, a.bc, a.bc_sigma)
 
     # 3. model ----------------------------------------------------------------------------
+    spec = None
+    if a.absolute:
+        from lcinv import physpriors
+        spec = physpriors.resolve(a, D)
+        a.absolute_spec = spec.to_dict()      # stored with the run: rebuilds need no network
+        print("absolute photometry:\n  " + "\n  ".join(spec.summary_lines()))
     M = ConvexInversion(D["t"], D["mag"], D["err"], D["band_idx"], D["alpha"], D["e_sun"],
                         D["e_obs"], lmax=a.lmax, nfacets=a.nfacets, n_inner=a.n_inner, n_starts=a.n_starts, n_stage1=a.n_stage1,
                         tau0=a.tau0, ab_prior=ab_spec, bc_prior=bc_spec,
                         exptime=D["exptime"], smear_nodes=a.smear_nodes, smear_P_h=P0,
                         c_lambert=a.c_lambert, fit_cl=a.fit_cl, cohesion=cohesion.spec_from_args(a),
-                        fit_tau=a.fit_tau)
+                        fit_tau=a.fit_tau, absolute=spec)
     if M.cohesion:
         print(f"cohesion limit: shapes needing more than {a.cohesion_max:g} Pa are penalised "
               f"(D = {a.diameter_km:g} km, rho = {a.density:g} kg/m^3, friction angle {a.friction_angle:g} deg)")
@@ -288,28 +334,32 @@ def main():
     except Exception as e:  # corner is optional
         print("corner plot skipped:", e)
 
-    nb = M.nb
-    X = np.c_[np.eye(nb)[D["band_idx"]], D["alpha"]]
     beta_ml = np.asarray(o_ml["beta"])
+    offs_ml = M.offset_terms(theta_ml, D["band_idx"], D["alpha"], np.asarray(o_ml["c"]), beta_ml)
     r_idx = D["bands"].index("r") if "r" in D["bands"] else 0
     jd = D["df"]["epoch"].values
     curves = []
     rng = np.random.default_rng(7)
     pick = rng.choice(len(ens["theta"]), size=min(30, len(ens["theta"])), replace=False)
+    counts = np.bincount(D["night"])
+    shown = set(np.argsort(-counts)[:40].tolist())       # plots.lightcurves draws at most 40 nights
     for k in range(D["night"].max() + 1):
+        if k not in shown:
+            curves.append([])
+            continue
         m = D["night"] == k
         jd_d = setup_data.dense_epochs(jd[m].min() - 0.01, jd[m].max() + 0.01, P0)
         g = setup_data.plot_geometry(D, jd_d)
         bi = np.full(len(jd_d), r_idx)
-        Xd = np.c_[np.eye(nb)[bi], g["alpha"]]
+        offs_d = M.offset_terms(theta_ml, bi, g["alpha"], np.asarray(o_ml["c"]), beta_ml)
         cs = []
         for j in pick:
             mod = M.predict(ens["theta"][j], g["t_emit"], g["e_sun"], g["e_obs"], bi, g["alpha"],
                             ens["c_hat"][j], ens["beta"][j],
                             exptime=float(np.median(D["exptime"])) if np.any(D["exptime"] > 0) else None)
-            cs.append(mod - Xd @ beta_ml)
+            cs.append(mod - offs_d)
         curves.append([(g["t_emit"], cs)])
-    plots.lightcurves(os.path.join(a.outdir, "fig_lightcurves.png"), D, curves, beta_ml, X)
+    plots.lightcurves(os.path.join(a.outdir, "fig_lightcurves.png"), D, curves, offs_ml)
     try:
         folding.convex(os.path.join(a.outdir, "fig_folded_lightcurve.png"), D, M, theta_ml, o_ml, ens, pick,
                           f"{D.get('designation', a.designation) or ''} global convex model".strip())
@@ -331,6 +381,14 @@ def main():
     if coh and coh.get("required_cohesion_Pa"):
         print(f"required cohesion (Sanchez & Scheeres 2014): {coh['required_cohesion_Pa'][1]:.3g} Pa "
               f"[{coh['required_cohesion_Pa'][0]:.3g}, {coh['required_cohesion_Pa'][2]:.3g}]")
+    absolute = None
+    if spec is not None:
+        absolute = absolute_summary(M, ens, spec, v_ml, f_ml, o_ml)
+        a_ = absolute
+        print(f"absolute: H_V(eff) {a_['H_V_eff'][1]:.3f} [{a_['H_V_eff'][0]:.3f}, {a_['H_V_eff'][2]:.3f}], "
+              f"D_eff {a_['D_eff_km'][1]:.4g} km [{a_['D_eff_km'][0]:.4g}, {a_['D_eff_km'][2]:.4g}], "
+              f"D_vol {a_['D_vol_km'][1]:.4g} km, pV {a_['pV'][1]:.3f} [{a_['pV'][0]:.3f}, {a_['pV'][2]:.3f}], "
+              f"G1 {a_['G1'][1]:.2f}, G2 {a_['G2'][1]:.2f}")
     summary = dict(
         designation=a.designation, horizons_target=ephem.unpack_designation(a.designation),
         n_points=int(len(D["t"])), bands=D["bands"], n_nights=int(D["night"].max() + 1),
@@ -361,6 +419,7 @@ def main():
                        **({"c_lambert": q(np.exp(post[:, 4]))} if a.fit_cl else {}),
                        **({"tau0": q(np.exp(post[:, M.i_tau]))} if a.fit_tau else {})),
         fit_quality=fq, cohesion=coh, model="convex", data_fingerprint=fitstats.data_fingerprint(D),
+        absolute=absolute, absolute_priors=spec.to_dict() if spec is not None else None,
         clipped_epochs=clipped,
         line_of_sight_lonlat=[float(los_l), float(los_b)],
         runtime_s=time.time() - T0)

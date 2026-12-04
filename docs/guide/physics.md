@@ -6,6 +6,11 @@ cohesion limit as a soft constraint in every model.
 
 ## Size from H
 
+!!! tip "Fitted size"
+    `--absolute` fits \(H_V\), \(G_1, G_2\), the diameter and the albedo together with the shape, using
+    thermal-infrared or direct size measurements as priors: see
+    [Absolute photometry, size and albedo](absolute.md). The estimate below is the quick alternative.
+
 Shapes are scaled with the approximate diameter from the absolute magnitude, as in the CNEOS
 asteroid size estimator:
 

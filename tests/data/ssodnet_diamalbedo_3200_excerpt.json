@@ -1,0 +1,179 @@
+{
+"flag": 1,
+"version": 2.1,
+"data": [
+{
+"identity": {
+"name": "Phaethon",
+"number": 3200
+},
+"datacloud": {
+"diamalbedo": [
+{
+"id": 138322,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 11.014,
+"method": "NEATM",
+"shortbib": "Ryan+2010",
+"bibref": "2010AJ....140..933R",
+"err_diameter_up": 0.415,
+"err_diameter_down": -0.415
+},
+{
+"id": 138323,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 2.686,
+"method": "STM",
+"shortbib": "Ryan+2010",
+"bibref": "2010AJ....140..933R",
+"err_diameter_up": 0.081,
+"err_diameter_down": -0.081
+},
+{
+"id": 138324,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 2.95,
+"method": "NEATM",
+"shortbib": "Masiero+2021",
+"bibref": "2021PSJ.....2..162M",
+"err_diameter_up": 1.12,
+"err_diameter_down": -1.12
+},
+{
+"id": 138325,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 4.17,
+"method": "NEATM",
+"shortbib": "Usui+2011",
+"bibref": "2011PASJ...63.1117U",
+"err_diameter_up": 0.13,
+"err_diameter_down": -0.13
+},
+{
+"id": 138326,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 4.4,
+"method": "STM",
+"shortbib": "Green+1985",
+"bibref": "1985MNRAS.214P..29G",
+"err_diameter_up": 0.5,
+"err_diameter_down": -0.5
+},
+{
+"id": 138327,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 4.6,
+"method": "TPM",
+"shortbib": "Masiero+2019",
+"bibref": "2019AJ....158...97M",
+"err_diameter_up": 0.25,
+"err_diameter_down": -0.25
+},
+{
+"id": 138328,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 4.8,
+"method": "NEATM",
+"shortbib": "Alí-Lagoa+2018",
+"bibref": "2018A&A...612A..85A",
+"err_diameter_up": 0.96,
+"err_diameter_down": -0.96
+},
+{
+"id": 138329,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.03,
+"method": "OCC",
+"shortbib": "Yoshida+2023",
+"bibref": "2023PASJ...75..153Y",
+"err_diameter_up": 0.02,
+"err_diameter_down": -0.02
+},
+{
+"id": 138330,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.1,
+"method": "STM",
+"shortbib": "Tedesco+2002a",
+"bibref": "2002AJ....123.1056T",
+"err_diameter_up": 0.2,
+"err_diameter_down": -0.2
+},
+{
+"id": 138331,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.1,
+"method": "TPM",
+"shortbib": "Hanuš+2018b",
+"bibref": "2018A&A...620L...8H",
+"err_diameter_up": 0.2,
+"err_diameter_down": -0.2
+},
+{
+"id": 138332,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.1,
+"method": "TPM",
+"shortbib": "Hanuš+2016b",
+"bibref": "2016A&A...592A..34H",
+"err_diameter_up": 0.2,
+"err_diameter_down": -0.2
+},
+{
+"id": 138333,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.1,
+"method": "TPM",
+"shortbib": "MacLennan+2022b",
+"bibref": "2022PSJ.....3...47M",
+"err_diameter_up": 0.2,
+"err_diameter_down": -0.2
+},
+{
+"id": 138334,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.12,
+"method": "STM",
+"shortbib": "Harris&Harris1997",
+"bibref": "1997Icar..126..450H",
+"err_diameter_up": 0.2,
+"err_diameter_down": -0.2
+},
+{
+"id": 138335,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.13,
+"method": "NEATM",
+"shortbib": "Harris1998",
+"bibref": "1998Icar..131..291H"
+},
+{
+"id": 138336,
+"num": 3200,
+"name": "Phaethon",
+"diameter": 5.16,
+"method": "TPM",
+"shortbib": "Zhang+2025b",
+"bibref": "2025PrA....43..185Z",
+"err_diameter_up": 0.04,
+"err_diameter_down": -0.04
+}
+]
+}
+}
+]
+}

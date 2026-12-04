@@ -38,6 +38,8 @@ python make_viewer.py results/K03Q21N
 | Fast rotators and long exposures | [Exposure smearing](smearing.md) |
 | Lommel-Seeliger versus Lambert | [Scattering law](scattering.md) |
 | How much shape detail, which model | [Shape complexity and model comparison](model-comparison.md) |
+| Absolute magnitudes, diameter and albedo | [Absolute photometry, size and albedo](absolute.md) |
+| Published lightcurves and models | [DAMIT lightcurves and models](damit.md) |
 | Physical plausibility | [Cohesion and size](physics.md) |
 | Is the result trustworthy | [Convergence](convergence.md) |
 | Figures, 3D viewers, meshes | [Outputs, viewers and OBJ export](outputs.md) |

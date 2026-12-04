@@ -313,11 +313,16 @@ def shape_ensemble(model, samples, n=200, seed=4):
     Returns
     -------
     dict of ndarray
-        ``theta``, ``c_hat``, ``c_draw``, ``ab``, ``bc``, ``beta``, ``logL``, ``chi2``.
+        ``theta``, ``c_hat``, ``c_draw``, ``ab``, ``bc``, ``beta``, ``logL``, ``chi2``; for an
+        absolute-mode model also ``gamma`` and ``Aprec`` (posterior mean and precision of the linear
+        parameters given the drawn shape and G1, G2) and ``ln_k`` (ln D_eff / D_vol of the drawn shape).
     """
     rng = np.random.default_rng(seed)
     idx = rng.choice(len(samples), size=min(n, len(samples)), replace=False)
+    absolute = getattr(model, "abs", None) is not None
     out = dict(theta=[], c_hat=[], c_draw=[], ab=[], bc=[], beta=[], logL=[], chi2=[])
+    if absolute:
+        out.update(gamma=[], Aprec=[], ln_k=[])
     for i in idx:
         th = samples[i]
         o = model.loglike_jit(jnp.asarray(th, float))
@@ -339,6 +344,11 @@ def shape_ensemble(model, samples, n=200, seed=4):
         out["beta"].append(np.asarray(o["beta"]))
         out["logL"].append(float(o["logL"]))
         out["chi2"].append(float(o["chi2"]))
+        if absolute:
+            gm, Ap, lk = model.linear_posterior(jnp.asarray(th, float), jnp.asarray(c))
+            out["gamma"].append(np.asarray(gm))
+            out["Aprec"].append(np.asarray(Ap))
+            out["ln_k"].append(float(lk))
     return {k: np.array(v) for k, v in out.items()}
 
 

@@ -9,7 +9,7 @@ edit_uri: edit/main/docs/
 exclude_docs: |
   _snippets/
 
-copyright: lcinv 0.2.0 · documentation built with MkDocs Material
+copyright: lcinv 0.3.0 · documentation built with MkDocs Material
 
 theme:
   name: material
@@ -119,6 +119,8 @@ nav:
       - Scattering law: guide/scattering.md
       - Shape complexity and model comparison: guide/model-comparison.md
       - Cohesion and size: guide/physics.md
+      - Absolute photometry, size and albedo: guide/absolute.md
+      - DAMIT lightcurves and models: guide/damit.md
       - Convergence: guide/convergence.md
       - Outputs, viewers and OBJ export: guide/outputs.md
       - Batch runs and MPC download: guide/batch.md
@@ -146,6 +148,8 @@ nav:
           - complexity_scan.py: reference/cli/complexity_scan.md
           - export_obj.py: reference/cli/export_obj.md
           - make_folded_plots.py: reference/cli/make_folded_plots.md
+          - damit_fetch.py: reference/cli/damit_fetch.md
+          - compare_damit.py: reference/cli/compare_damit.md
           - make_hybrid_report.py: reference/cli/make_hybrid_report.md
           - make_viewer.py: reference/cli/make_viewer.md
           - make_uncertainty_viewer.py: reference/cli/make_uncertainty_viewer.md
@@ -168,6 +172,10 @@ nav:
           - lcinv.binary: reference/api/binary.md
           - lcinv.cohesion: reference/api/cohesion.md
           - lcinv.size: reference/api/size.md
+          - lcinv.photometry: reference/api/photometry.md
+          - lcinv.absphot: reference/api/absphot.md
+          - lcinv.physpriors: reference/api/physpriors.md
+          - lcinv.damit: reference/api/damit.md
           - lcinv.fitstats: reference/api/fitstats.md
           - lcinv.diagnostics: reference/api/diagnostics.md
           - lcinv.rebuild: reference/api/rebuild.md

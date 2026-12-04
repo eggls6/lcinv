@@ -33,6 +33,18 @@ The rotational phase phi0 is a gauge freedom for a free shape: rotating the body
 spin axis by delta is identical to shifting phi0 by delta, and the shape prior is rotation
 invariant. phi0 is therefore fixed to 0 at t_ref and the shape orientation absorbs it.
 
+Absolute mode (``absolute=AbsSpec``, ``--absolute``)
+---------------------------------------------------
+The band offsets and the linear phase slope are replaced by the absolute model of
+`lcinv.photometry` / `lcinv.absphot`:
+    m_i = K0 + X_i gamma - 2.5 log10 Phi(alpha_i; G1, G2) - 2.5 log10 [L_i / L_sphere(alpha_i)],
+with the facet areas scaled to the surface area of the unit sphere (so D is the diameter of the
+sphere with the same mean projected area, D_eff), L_sphere the tabulated brightness of the
+facet-discretised unit sphere under the same scattering law (K = 1 for a sphere: no double
+counting of the phase darkening), gamma = (ln D, ln p_V, colours, calibration offsets)
+marginalised analytically and (G1, G2) appended to the shape coefficients as latent u1, u2 (so
+they are optimised and Laplace-marginalised with the shape).
+
 Likelihood used for nested sampling
 -----------------------------------
 For each theta the shape coefficients c are optimised (L-BFGS, jitted) and marginalised
@@ -50,6 +62,7 @@ import optax
 from scipy.special import sph_harm_y
 
 from lcinv import smear
+from lcinv import photometry as ph, absphot
 
 jax.config.update("jax_enable_x64", True)
 
@@ -235,7 +248,10 @@ class ConvexInversion:
     def __init__(self, t, mag, err, band_idx, alpha, e_sun, e_obs, lmax=4, nfacets=400,
                  c_lambert=0.1, tau0=0.6, closure_weight=2000.0, ab_prior=None, bc_prior=None,
                  n_inner=80, t_ref=None, n_starts=3, n_stage1=40, exptime=None, smear_nodes=None,
-                 smear_P_h=None, fit_cl=False, cohesion=None, fit_tau=False):
+                 smear_P_h=None, fit_cl=False, cohesion=None, fit_tau=False, absolute=None):
+        if absolute is not None and not isinstance(absolute, absphot.AbsSpec):
+            absolute = absphot.AbsSpec.from_dict(absolute)
+        self.abs = absolute
         self.init_kwargs = dict(t=np.asarray(t), mag=np.asarray(mag), err=np.asarray(err),
                                 band_idx=np.asarray(band_idx), alpha=np.asarray(alpha),
                                 e_sun=np.asarray(e_sun), e_obs=np.asarray(e_obs), lmax=lmax,
@@ -244,7 +260,8 @@ class ConvexInversion:
                                 bc_prior=bc_prior, n_inner=n_inner, t_ref=t_ref,
                                 n_starts=n_starts, n_stage1=n_stage1, exptime=exptime,
                                 smear_nodes=smear_nodes, smear_P_h=smear_P_h, fit_cl=fit_cl,
-                                cohesion=cohesion, fit_tau=fit_tau)
+                                cohesion=cohesion, fit_tau=fit_tau,
+                                absolute=None if absolute is None else absolute.to_dict())
         self.cohesion = cohesion   # None or dict (lcinv.cohesion.spec_from_args)
         self.fit_cl = bool(fit_cl)
         self.fit_tau = bool(fit_tau)
@@ -300,13 +317,89 @@ class ConvexInversion:
         for j, ang in enumerate(np.linspace(0, np.pi, n_starts, endpoint=False)):
             st[j, i22] = -0.3 * np.cos(2 * ang)
             st[j, i2m2] = -0.3 * np.sin(2 * ang)
+        self.nz = self.k
+        if self.abs is not None:
+            self._setup_absolute(np.asarray(alpha, float), np.asarray(band_idx, int))
+            u0 = np.array(ph.u_from_g(*self.abs.G["mu"]))
+            st = np.c_[st, np.tile(u0, (n_starts, 1))]
+            self.mask2 = jnp.concatenate([self.mask2, jnp.ones(2)])
+            self.nz = self.k + 2
         self.starts = jnp.asarray(st)
         self.loglike_jit = jax.jit(self._loglike_full)
+        if self.abs is not None:
+            self.linear_posterior = jax.jit(self._linear_posterior)
+
+    # ------------------------------------------------------------------ absolute mode
+    def _setup_absolute(self, alpha, band_idx):
+        spec = self.abs
+        self.Xabs = jnp.asarray(spec.design(band_idx))
+        mu0, prec0 = spec.prior()
+        self.mu0 = jnp.asarray(mu0)
+        self.prec0 = jnp.asarray(prec0)
+        self.basis = jnp.asarray(ph.hg1g2_basis(alpha))
+        A_sph = np.full(len(self.normals_np), self.w0)
+        self.sph_table = ph.sphere_table(ph.ls_lambert_parts, self.normals_np, A_sph)
+        tl, tm = self._sphere_at(alpha)
+        self.TLS, self.TL = jnp.asarray(tl), jnp.asarray(tm)
+        self.G_mu = tuple(float(v) for v in spec.G["mu"])
+        self.G_sd = tuple(float(v) for v in spec.G["sd"])
+        self.size_kind = spec.size.get("kind", "eff")
+        self.pole_prior = spec.info.get("pole_prior")
+
+    def _sphere_at(self, alpha):
+        ag, tl, tm = self.sph_table
+        return np.interp(alpha, ag, tl), np.interp(alpha, ag, tm)
+
+    def _linear_posterior(self, theta, z):
+        """Absolute mode: posterior mean and precision of gamma for spin state `theta` and inner
+        vector `z` (shape and latent G1, G2), and ln(D_eff / D_vol) of the shape."""
+        lam, bet, P, lnsj = theta[0], theta[1], theta[2], theta[3]
+        sig2 = self.err2 + jnp.exp(2 * lnsj)
+        cl = self.c_l(theta)
+        S = self.scattering_matrix(lam, bet, P, 0.0, cl)
+        o = self._abs_terms(z, S, sig2, cl)
+        return o["gamma"], o["Aprec"], self.ln_k_of(self.areas(z))
+
+    def shape_coeffs(self, z):
+        """Shape coefficients of an inner vector (without the latent G1, G2 of absolute mode)."""
+        return z[:self.k]
+
+    def G_of(self, z):
+        """(G1, G2) of an inner vector in absolute mode."""
+        return ph.g_from_u(z[self.k], z[self.k + 1], jnp)
+
+    def ln_k_of(self, A):
+        """``ln(D_eff / D_vol)`` of facet areas A (ellipsoid approximation from the projected-area
+        axis ratios)."""
+        ab, bc = self.axis_ratios(A)
+        return jnp.log(ph.deff_over_dvol_ellipsoid(ab, jnp.clip(bc, 0.5, None), jnp))
+
+    def _abs_terms(self, z, S, sig2, c_l=None, basis=None, TLS=None, TL=None, linear=True):
+        c_l = self.c_lambert if c_l is None else c_l
+        A = self.areas(z)
+        L = S @ A
+        Lnorm = L * (4 * jnp.pi / jnp.sum(A))
+        basis = self.basis if basis is None else basis
+        TLS = self.TLS if TLS is None else TLS
+        TL = self.TL if TL is None else TL
+        Lsph = TLS + c_l * TL
+        m_shape = -2.5 * jnp.log10(Lnorm / Lsph)
+        G1, G2 = self.G_of(z)
+        m_phase = -2.5 * jnp.log10(ph.hg1g2_phi(basis, G1, G2, jnp))
+        out = dict(m_shape=m_shape, m_phase=m_phase, G1=G1, G2=G2)
+        if linear:
+            ln_k = self.ln_k_of(A) if self.size_kind == "vol" else 0.0
+            mu0 = self.mu0.at[0].add(absphot.size_mean_shift(self.size_kind, "eff", ln_k))
+            ystar = self.mag - m_shape - m_phase - ph.K0_H
+            gamma, Aprec, nll, corr, r = absphot.gls(jnp, self.Xabs, ystar, sig2, mu0, self.prec0)
+            out.update(gamma=gamma, Aprec=Aprec, nll=nll, corr=corr, r=r,
+                       model=self.mag - r)
+        return out
 
     # ------------------------------------------------------------------ pieces
     def areas(self, c):
         """Facet areas ``A_i = w0 exp(Y c)`` of shape coefficients `c`."""
-        return self.w0 * jnp.exp(self.Y @ c)
+        return self.w0 * jnp.exp(self.Y @ c[:self.k])
 
     def _scatter(self, es, eo, c_l):
         mu0 = jnp.clip(es @ self.normals.T, 0.0, None)
@@ -389,7 +482,7 @@ class ConvexInversion:
             return 0.5 * jnp.clip(-d, 0.0, None) ** 2
         raise ValueError(kind)
 
-    def model_mag(self, S, c, sig2):
+    def model_mag(self, S, c, sig2, c_l=None):
         """Model reduced magnitudes with the linear nuisance profiled.
 
         Band offsets and the phase slope are solved by weighted least squares.
@@ -409,6 +502,9 @@ class ConvexInversion:
         beta : jax.Array
             Offsets per group, then the phase slope [mag/deg].
         """
+        if self.abs is not None:
+            o = self._abs_terms(c, S, sig2, c_l)
+            return o["model"], o["gamma"]
         L = S @ self.areas(c)
         y = self.mag + 2.5 * jnp.log10(L)
         W = 1.0 / sig2
@@ -416,15 +512,18 @@ class ConvexInversion:
         beta = jnp.linalg.solve(XtW @ self.X, XtW @ y)
         return -2.5 * jnp.log10(L) + self.X @ beta, beta
 
-    def nll(self, c, S, sig2):
+    def nll(self, c, S, sig2, c_l=None):
         """Gaussian negative log-likelihood of the data for shape `c`, scattering matrix `S` and
-        variances `sig2`.
+        variances `sig2` (absolute mode: including the Gaussian prior of the profiled linear
+        parameters, whose marginalisation term is added in the likelihood).
         """
+        if self.abs is not None:
+            return self._abs_terms(c, S, sig2, c_l)["nll"]
         model, _ = self.model_mag(S, c, sig2)
         r = self.mag - model
         return 0.5 * jnp.sum(r * r / sig2 + jnp.log(2 * jnp.pi * sig2))
 
-    def objective(self, c, S, sig2, P=None, tau=None):
+    def objective(self, c, S, sig2, P=None, tau=None, c_l=None):
         """Negative log posterior of the shape coefficients at a fixed spin state.
 
         Data term, Gaussian prior on `c`, closure penalty, axis-ratio priors and, if set, the
@@ -444,9 +543,12 @@ class ConvexInversion:
         jax.Array
             Scalar.
         """
-        nll = self.nll(c, S, sig2)
+        nll = self.nll(c, S, sig2, c_l)
         tau = self.tau if tau is None else tau
-        prior = 0.5 * jnp.sum((c / tau) ** 2) + jnp.sum(jnp.log(tau * jnp.sqrt(2 * jnp.pi)))
+        cs = c[:self.k]
+        prior = 0.5 * jnp.sum((cs / tau) ** 2) + jnp.sum(jnp.log(tau * jnp.sqrt(2 * jnp.pi)))
+        if self.abs is not None:
+            prior = prior - ph.g_logprior_u(c[self.k], c[self.k + 1], self.G_mu, self.G_sd, jnp)
         A = self.areas(c)
         closure = jnp.sum((A @ self.normals) ** 2) / jnp.sum(A) ** 2
         pen = self.closure_weight * closure
@@ -472,7 +574,7 @@ class ConvexInversion:
         (c, _), _ = jax.lax.scan(step, (c0, opt.init(c0)), None, length=n)
         return c, f(c)
 
-    def fit_shape(self, S, sig2, P=None, tau=None):
+    def fit_shape(self, S, sig2, P=None, tau=None, c_l=None):
         """Coarse-to-fine optimisation of the shape at a fixed spin state.
 
         Stage 1 optimises only the l <= 2 (ellipsoid-like) coefficients from `n_starts` starts with
@@ -485,8 +587,8 @@ class ConvexInversion:
         jax.Array
             Optimal coefficients.
         """
-        f = lambda c: self.objective(c, S, sig2, P, tau)
-        f1 = lambda c: self.objective(c * self.mask2, S, sig2, P, tau)
+        f = lambda c: self.objective(c, S, sig2, P, tau, c_l)
+        f1 = lambda c: self.objective(c * self.mask2, S, sig2, P, tau, c_l)
         cs, vs = jax.vmap(lambda c0: self._run_lbfgs(f1, c0, self.n_stage1))(self.starts)
         c1 = cs[jnp.argmin(vs)] * self.mask2
         c, _ = self._run_lbfgs(f, c1, self.n_inner)
@@ -495,10 +597,11 @@ class ConvexInversion:
     def _loglike_full(self, theta):
         lam, bet, P, lnsj = theta[0], theta[1], theta[2], theta[3]
         sig2 = self.err2 + jnp.exp(2 * lnsj)
-        S = self.scattering_matrix(lam, bet, P, 0.0, self.c_l(theta))  # phi0 = 0: gauge fixed
+        cl = self.c_l(theta)
+        S = self.scattering_matrix(lam, bet, P, 0.0, cl)  # phi0 = 0: gauge fixed
         tau = self.tau_of(theta)
-        c = self.fit_shape(S, sig2, P, tau)
-        f = lambda cc: self.objective(cc, S, sig2, P, tau)
+        c = self.fit_shape(S, sig2, P, tau, cl)
+        f = lambda cc: self.objective(cc, S, sig2, P, tau, cl)
         fval, g = jax.value_and_grad(f)(c)
         H = jax.hessian(f)(c)
         ev = jnp.linalg.eigvalsh(0.5 * (H + H.T))
@@ -506,11 +609,21 @@ class ConvexInversion:
         # optimisation has not converged (non-positive curvature) a direction then counts as
         # prior-only instead of inflating ln L by -1/2 ln(1e-10) per direction
         logdet = jnp.sum(jnp.log(jnp.clip(ev, 1.0 / jnp.max(tau) ** 2, None)))
-        logL = -fval + 0.5 * self.k * jnp.log(2 * jnp.pi) - 0.5 * logdet
-        model, beta = self.model_mag(S, c, sig2)
+        logL = -fval + 0.5 * self.nz * jnp.log(2 * jnp.pi) - 0.5 * logdet
+        out = dict(c=c, H=H, grad_norm=jnp.linalg.norm(g), min_eig=ev[0])
+        if self.abs is not None:
+            o = self._abs_terms(c, S, sig2, cl)
+            logL = logL + o["corr"]
+            if self.pole_prior:
+                from lcinv.physpriors import pole_logprior
+                logL = logL + pole_logprior(lam, bet, self.pole_prior, jnp)
+            model, beta = o["model"], o["gamma"]
+            out.update(Aprec=o["Aprec"], G1=o["G1"], G2=o["G2"], ln_k=self.ln_k_of(self.areas(c)))
+        else:
+            model, beta = self.model_mag(S, c, sig2)
         chi2 = jnp.sum((self.mag - model) ** 2 / sig2)
-        return dict(logL=logL, c=c, H=H, grad_norm=jnp.linalg.norm(g), chi2=chi2,
-                    model=model, beta=beta, min_eig=ev[0])
+        out.update(logL=logL, chi2=chi2, model=model, beta=beta)
+        return out
 
     # ------------------------------------------------------------------ public helpers
     def fit_quality(self, theta):
@@ -534,15 +647,19 @@ class ConvexInversion:
         lam, bet, P, lnsj = th[0], th[1], th[2], th[3]
         sig2 = self.err2 + jnp.exp(2 * lnsj)
         S = self.scattering_matrix(lam, bet, P, 0.0, self.c_l(th))
-        H_lik = np.asarray(jax.hessian(lambda cc: self.nll(cc, S, sig2))(out["c"]))
+        cl = self.c_l(th)
+        H_lik = np.asarray(jax.hessian(lambda cc: self.nll(cc, S, sig2, cl))(out["c"]))
         p_shape = fitstats.effective_block(H_lik, np.asarray(out["H"]))
         n_spin = 3 + (1 if self.fit_cl else 0)
         n_lin = self.nb + 1
+        if self.abs is not None:   # data-constrained part of the linear block
+            XtWX = np.asarray((self.Xabs.T / sig2) @ self.Xabs)
+            n_lin = float(np.trace(XtWX @ np.linalg.inv(np.asarray(out["Aprec"]))))
         r = np.asarray(self.mag - out["model"])
         if self.fit_tau:
             n_spin += 1                          # the inferred prior scale
         q = fitstats.quality(r, np.sqrt(np.asarray(self.err2)), float(np.exp(lnsj)), n_spin + n_lin + p_shape,
-                             n_spin + n_lin + self.k, n_spin, n_lin)
+                             n_spin + int(round(n_lin)) + self.nz, n_spin, int(round(n_lin)))
         q["p_eff_shape"] = p_shape
         q["k_shape"] = int(self.k)
         q["lmax"] = int(self.ls.max())
@@ -604,9 +721,30 @@ class ConvexInversion:
         T = np.zeros(n) if exptime is None else np.broadcast_to(np.asarray(exptime, float), (n,))
         Q = (self.Q if Q is None else int(Q)) if exptime is not None else 1
         tq, wq = smear.node_times(t, T, Q)
+        cl = self.c_l(jnp.asarray(theta, float)) if self.fit_cl else self.c_lambert
         S = self._smeared(lam, bet, P, 0.0, jnp.asarray(tq), jnp.repeat(jnp.asarray(e_sun), Q, axis=0),
-                          jnp.repeat(jnp.asarray(e_obs), Q, axis=0), jnp.asarray(wq), n,
-                          self.c_l(jnp.asarray(theta, float)) if self.fit_cl else None)
-        L = S @ self.areas(jnp.asarray(c))
+                          jnp.repeat(jnp.asarray(e_obs), Q, axis=0), jnp.asarray(wq), n, cl)
+        c = jnp.asarray(c)
+        if self.abs is not None:
+            alpha = np.atleast_1d(np.asarray(alpha, float))
+            tl, tm = self._sphere_at(alpha)
+            o = self._abs_terms(c, S, None, cl, basis=jnp.asarray(ph.hg1g2_basis(alpha)),
+                                TLS=jnp.asarray(tl), TL=jnp.asarray(tm), linear=False)
+            return np.asarray(o["m_shape"]) + self.offset_terms(theta, band_idx, alpha, c, beta)
+        L = S @ self.areas(c)
         X = np.c_[np.eye(self.nb)[band_idx], alpha]
         return np.asarray(-2.5 * jnp.log10(L) + X @ jnp.asarray(beta))
+
+    def offset_terms(self, theta, band_idx, alpha, c, beta):
+        """Magnitude terms that do not depend on the rotation: band offsets and phase term
+        (relative mode, ``X beta``), or ``K0 + X gamma - 2.5 log10 Phi(alpha; G1, G2)`` in absolute
+        mode. ``predict - offset_terms`` is the rotational (shape) term.
+        """
+        band_idx = np.atleast_1d(np.asarray(band_idx, int))
+        alpha = np.broadcast_to(np.asarray(alpha, float), band_idx.shape)
+        if self.abs is None:
+            X = np.c_[np.eye(self.nb)[band_idx], alpha]
+            return X @ np.asarray(beta)
+        G1, G2 = ph.g_from_u(float(c[self.k]), float(c[self.k + 1]))
+        phase = -2.5 * np.log10(ph.hg1g2_phi(ph.hg1g2_basis(alpha), G1, G2))
+        return ph.K0_H + self.abs.design(band_idx) @ np.asarray(beta) + phase

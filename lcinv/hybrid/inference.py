@@ -12,6 +12,8 @@ import jax
 import jax.numpy as jnp
 from numpyro.infer import MCMC, NUTS
 
+from lcinv import photometry as ph
+
 
 def choose_chain_method(num_chains):
     """CPU: one XLA host device per chain -> 'parallel'. GPU/TPU: vectorise the chains on one
@@ -70,11 +72,18 @@ def run_nuts(model, x_map, cov, num_warmup=500, num_samples=500, num_chains=2, s
                 seconds=time.time() - t0, chain_method=chain_method)
 
 
-def derived(model, x_flat, batch=64):
-    """Derived quantities for an (n, ndim) array of draws, evaluated in vmapped batches."""
-    F = model.F
+def derived(model, x_flat, batch=64, seed=0):
+    """Derived quantities for an (n, ndim) array of draws, evaluated in vmapped batches.
 
-    def one(x):
+    In absolute mode also ``G1``, ``G2``, ``ln_k`` (ln D_eff / D_vol) and one draw per sample of
+    the analytically marginalised linear parameters (``gamma_draw``), with the derived
+    ``D_vol_km``, ``D_eff_km``, ``pV`` and ``H_V``.
+    """
+    F = model.F
+    absolute = getattr(model, "abs", None) is not None
+    keys = jax.random.split(jax.random.PRNGKey(seed), len(x_flat))
+
+    def one(x, key):
         lam, bet, P = model.spin(x)
         a = model.coeffs(x)
         V, c, I = F.mass_properties(a)
@@ -90,10 +99,18 @@ def derived(model, x_flat, batch=64):
                    r_mesh=r_mesh, loglik=point, eta=eta)
         if getattr(model, "fit_cl", False):
             out["c_L"] = model.c_l(x)
+        if absolute:
+            G1, G2 = model.G_of(x)
+            gam, A, ln_k = model.linear_posterior(x)
+            Lc = jnp.linalg.cholesky(jnp.linalg.inv(0.5 * (A + A.T)))
+            g = gam + Lc @ jax.random.normal(key, gam.shape)
+            lnD, lnp = g[0], g[1]
+            out.update(G1=G1, G2=G2, ln_k=ln_k, gamma_draw=g, D_vol_km=jnp.exp(lnD), D_eff_km=jnp.exp(lnD + ln_k),
+                       pV=jnp.exp(lnp), H_V=ph.K0_H - 5 / jnp.log(10.0) * lnD - 2.5 / jnp.log(10.0) * lnp)
         return out
 
     f = jax.jit(jax.vmap(one))
-    outs = [jax.tree_util.tree_map(np.asarray, f(jnp.asarray(x_flat[i:i + batch])))
+    outs = [jax.tree_util.tree_map(np.asarray, f(jnp.asarray(x_flat[i:i + batch]), keys[i:i + batch]))
             for i in range(0, len(x_flat), batch)]
     return {k: np.concatenate([o[k] for o in outs]) for k in outs[0]}
 
@@ -103,7 +120,8 @@ def to_inferencedata(res, der, mode_name):
     import arviz as az
     nc, nd = res["x"].shape[:2]
     shp = lambda a: a.reshape(nc, nd, *a.shape[1:])
-    post = {k: shp(der[k]) for k in ("lam", "bet", "P", "jitter", "sigma_f", "ell", "inertia_angle", "c_L")
+    post = {k: shp(der[k]) for k in ("lam", "bet", "P", "jitter", "sigma_f", "ell", "inertia_angle", "c_L",
+                                      "G1", "G2", "D_vol_km", "D_eff_km", "pV", "H_V")
             if k in der}
     post["moments"] = shp(der["moments"])
     post["x"] = res["x"]
@@ -120,7 +138,7 @@ def convergence_summary(res, der):
     """R-hat and bulk ESS for the spin parameters, with a NumPy fallback if ArviZ fails."""
     nc, nd = res["x"].shape[:2]
     out = {}
-    for k in ("lam", "bet", "P", "jitter", "sigma_f", "ell", "inertia_angle", "c_L"):
+    for k in ("lam", "bet", "P", "jitter", "sigma_f", "ell", "inertia_angle", "c_L", "G1", "G2", "D_vol_km"):
         if k not in der:
             continue
         a = der[k].reshape(nc, nd)

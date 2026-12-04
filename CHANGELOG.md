@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- **Absolute photometry, size and albedo** (`--absolute` in `run_inversion.py` and
+  `run_hybrid.py`; `lcinv.photometry`, `lcinv.absphot`, `lcinv.physpriors`). The free group offsets
+  and the linear phase slope are replaced by `H_V + C_b + delta_g - 2.5 log10 Phi(alpha; G1, G2)`.
+  This uses the IAU H, G1, G2 phase function with the Oszkiewicz et al. (2026) domain, band colours,
+  per-station calibration offsets and `H_V = 5 log10(1329 km / D) - 2.5 log10 p_V`. The shape term is
+  divided by the brightness of the unit sphere under the same scattering law and discretisation, so
+  a sphere has no shape term at any phase angle and the scattering law's phase darkening is not
+  counted twice. (ln D, ln p_V, colours, offsets) are marginalised analytically. G1 and G2 are
+  Laplace-marginalised with the convex shape (global layer) or sampled with NUTS (hybrid layer).
+  D_eff (mean projected area) and D_vol (volume-equivalent) are both reported. Results go to
+  `summary["absolute"]`, and the resolved priors to `summary["absolute_priors"]` and the run
+  arguments.
+- Size priors from the SsODNet dataCloud: direct volume-equivalent, then direct area-equivalent,
+  then thermal-infrared diameters, with method-dependent error floors, outlier rejection and a
+  floor for correlated estimates (`--size-prior auto|ir|direct|none|D,SD[,eff|vol]`). Albedo and
+  (G1, G2) priors come from the taxonomic complex (Mahlke et al. 2021) via the ssoCard or
+  `--taxonomy`. Quality-gated (G1, G2) and g - r priors come from Fink SSOFT (SOCCA or sHG1G2;
+  the period is never used), with an optional Fink pole prior. Answers are cached, and
+  `--offline` is available.
+- **DAMIT client** (`lcinv.damit`, `damit_fetch.py`): all lightcurves, models (fields, spin,
+  shape) and references of an asteroid. Lightcurves are converted to the lcinv format with their
+  own geometry (no Horizons query) and de-duplicated against an ADES file. `compare_damit.py`
+  compares lcinv results with the DAMIT models (pole and mirror distance, period, diameter, rms of
+  the DAMIT shape on the data).
+- Several lightcurve files per run (`run_inversion.py A.csv B.csv ...`), merged by
+  `lcinv.setup_data.merge`. Lightcurve tables that carry geometry columns are prepared without an
+  ephemeris query.
+- `ConvexInversion.offset_terms` and `LocalModel.offset_terms`, used by all figures;
+  `lcinv.minkowski.volume` and `surface_area`.
+
+### Changed
+
+- `plots.lightcurves` takes per-point offsets (the old `(beta, X)` call still works) and draws
+  at most 40 nights, as does the hybrid lightcurve figure.
+- `make_folded_plots.py` rebuilds global runs with `lcinv.rebuild.global_run`.
+- NEOWISE (C51) photometry is excluded automatically in absolute mode.
+
 ## 0.2.0
 
 ### Added

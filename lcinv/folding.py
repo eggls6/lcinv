@@ -34,7 +34,7 @@ def convex(path, D, M, theta_ml, o_ml, ens, pick, title):
                                  o_ml["c"], beta_ml, exptime=texp)
     g = _ref_setup(D, M.t_ref, P, M.nb)
     pred = lambda th, t, c, b: M.predict(th, t, g["es"], g["eo"], g["r"], g["alpha"], c, b, exptime=tm) \
-        - g["Xr"] @ np.asarray(b)
+        - M.offset_terms(th, g["r"], g["alpha"], np.asarray(c), np.asarray(b))
     curves = [pred(theta_ml, g["tg"], o_ml["c"], beta_ml)]
     for j in pick:   # every draw evaluated at the same epochs (the reference rotation)
         curves.append(pred(ens["theta"][j], g["tg"], ens["c_hat"][j], ens["beta"][j]))
@@ -50,16 +50,18 @@ def hybrid(path, D, mode_runs, title, n_curves=25, seed=3):
     xs = main["res"]["x"].reshape(-1, M.ndim)
     jb = int(np.argmax(main["der"]["loglik"].sum(axis=1)))
     xb, eta_b = xs[jb], np.asarray(main["der"]["eta"][jb])
-    X = np.asarray(M.X)
-    resid = np.asarray(M.y) - (-2.5 * np.log10(np.asarray(M.brightness(jnp.asarray(xb)))) + X @ eta_b)
+    resid = np.asarray(M.y) - (-2.5 * np.log10(np.asarray(M.brightness(jnp.asarray(xb))))
+                               + M.offset_terms(xb, D["band_idx"], D["alpha"], eta_b))
     texp, tm = _texp(D)
     P = float(main["der"]["P"][jb])
-    nb = X.shape[1] - 1
+    nb = len(D["bands"])
     g = _ref_setup(D, M.t_ref, P, nb)
+    ref_off = M.offset_terms(xb, g["r"], g["alpha"], eta_b)
 
     def curve(m, x, eta, Pj):   # every draw evaluated at the same epochs (the reference rotation)
         L = np.asarray(m.brightness(jnp.asarray(x), t=g["tg"], e_sun=g["es"], e_obs=g["eo"], exptime=tm))
-        return -2.5 * np.log10(L) + g["Xr"] @ (np.asarray(eta) - eta_b)   # own offsets, relative to the reference
+        # own offsets, relative to the reference
+        return -2.5 * np.log10(L) + m.offset_terms(x, g["r"], g["alpha"], np.asarray(eta)) - ref_off
 
     rng = np.random.default_rng(seed)
     groups, cols = {}, []

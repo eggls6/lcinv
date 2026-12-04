@@ -10,6 +10,11 @@ rotation period and shape, with uncertainties.
   inside each solution, with a principal-axis (inertia) prior.
 - A **contact-binary model**, exposure smearing for fast rotators, a fitted scattering law,
   model comparison by evidence and a cohesion limit come with it.
+- **Absolute photometry** (`--absolute`): H, G1, G2 phase function, colours and calibration
+  offsets are fitted with the shape. Diameter and albedo come from thermal-infrared or direct size
+  priors (SsODNet), with taxonomy and Fink priors.
+- **DAMIT** lightcurves and models are downloaded and converted (`damit_fetch.py`), fitted
+  together with survey data, and compared with lcinv results (`compare_damit.py`).
 
 It reads Rubin-style lightcurve files and MPC ADES files directly and gets the viewing geometry
 from JPL Horizons.

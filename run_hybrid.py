@@ -33,8 +33,8 @@ from lcinv import cohesion, fitstats  # noqa: E402
 def parse():
     """Parse the options of run_hybrid.py."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("lc",
-                   help="lightcurve file (plain or ADES), the same data as the global run")
+    p.add_argument("lc", nargs="+",
+                   help="lightcurve file(s) (plain, ADES or converted DAMIT), the same data as the global run")
     p.add_argument("--designation", default=None,
                    help="target designation (default: from an ADES file)")
     p.add_argument("--location", default="X05",
@@ -95,13 +95,30 @@ def parse():
     from lcinv import ades as _ades
     _ades.add_cli_arguments(p)
     cohesion.add_cli_arguments(p)
+    from lcinv import physpriors as _pp
+    _pp.add_cli_arguments(p)
     jaxenv.add_cli_arguments(p)
     a = p.parse_args()
+    if a.absolute:
+        _pp.exclude_thermal(a)
     if a.designation is None:
         a.designation = _ades.designation_from_file(a.lc)
         if a.designation is None:
             p.error("--designation is required for non-ADES lightcurves")
     return a
+
+
+def absolute_combined(runs, n=4000, seed=9):
+    """Percentiles of D_vol, D_eff, pV, H_V, G1, G2 over all spin states, mixed by their weights."""
+    rng = np.random.default_rng(seed)
+    w = np.array([r["weight"] for r in runs])
+    k = rng.choice(len(runs), size=n, p=w / w.sum())
+    out = {}
+    for key in ("D_vol_km", "D_eff_km", "pV", "H_V", "G1", "G2"):
+        v = np.concatenate([rng.choice(runs[i]["der"][key], size=int(np.sum(k == i))) for i in range(len(runs))])
+        out[key] = [float(x) for x in np.percentile(v, [16, 50, 84])]
+    out["note"] = "mixture over spin states with their Laplace weights; D_vol volume-equivalent"
+    return out
 
 
 def main():
@@ -141,6 +158,22 @@ def main():
     sP = a.period_sigma or (0.5 * np.diff(gsumm["period_search"]["threshold_interval"])[0] if gsumm else None)
     print("spin states from the global layer:", [(m["name"], round(m["lam"]), round(m["bet"]), m["weight_global"]) for m in modes])
 
+    # ------------------------------------------------------------------ absolute photometry
+    spec = None
+    if a.absolute:
+        from lcinv import physpriors
+        from lcinv.absphot import AbsSpec
+        gargs = None
+        if a.global_dir and os.path.exists(os.path.join(a.global_dir, "nested_results.pkl")):
+            gargs = G["args"]
+        if gargs and gargs.get("absolute_spec") and len(gargs["absolute_spec"]["groups"]) == len(D["bands"]):
+            spec = AbsSpec.from_dict(gargs["absolute_spec"])
+            print("absolute photometry: priors of the global run")
+        else:
+            spec = physpriors.resolve(a, D)
+        a.absolute_spec = spec.to_dict()
+        print("  " + "\n  ".join(spec.summary_lines()))
+
     # ------------------------------------------------------------------ local layer
     grid = make_grid(a.lmax, nlat=a.nlat, nlon=2 * a.nlat)
     print(f"grid {grid.nlat}x{grid.nlon}, k = {grid.k}, SH orthonormality error {orthonormality_error(grid):.1e}")
@@ -151,7 +184,8 @@ def main():
                         convexity_scale=a.convexity_scale if a.convexity_scale > 0 else None)
         return LocalModel(D, F, m["center"], P0, sP, frame=a.frame, smear_nodes=a.smear_nodes,
                           c_lambert=a.c_lambert, fit_cl=a.fit_cl,
-                          ln_cl_prior=(np.log(a.cl_prior[0]), a.cl_prior[1]), cohesion=coh_spec)
+                          ln_cl_prior=(np.log(a.cl_prior[0]), a.cl_prior[1]), cohesion=coh_spec,
+                          absolute=spec)
 
     coh_spec = cohesion.spec_from_args(a)
     rspec = cohesion.report_spec(a)
@@ -221,7 +255,11 @@ def main():
             coh = cohesion.summarise(sig, rspec)
         # ln Z in the convention of the convex / binary runs (band offsets and phase slope
         # profiled instead of marginalised under a flat prior): remove the marginalisation term
-        corr = fq["offset_marginalisation_term"]
+        corr = fq["offset_marginalisation_term"] if spec is None else 0.0   # absolute: proper priors, no profiling
+        if spec is not None:
+            print(f"{m['name']}: H_V(vol) {np.median(der['H_V']):.3f}, D_vol {np.median(der['D_vol_km']):.4g} km "
+                  f"[{np.percentile(der['D_vol_km'], 16):.4g}, {np.percentile(der['D_vol_km'], 84):.4g}], "
+                  f"pV {np.median(der['pV']):.3f}, G1 {np.median(der['G1']):.2f}, G2 {np.median(der['G2']):.2f}")
         runs.append(dict(name=m["name"], mode=m, model=M, x_map=x_map, lp_map=lp_map, map_info=info,
                          laplace={k: v for k, v in lap.items() if k != "cov"}, res=res, der=der,
                          conv=conv, loo=loo, checks=chk, fit_quality=fq, cohesion=coh,
@@ -301,9 +339,12 @@ def main():
                     moment_gap_top2=q(1 - r["der"]["moments"][:, 1]),
                     extents_median=np.median(r["der"]["extents"], 0).tolist(),
                     radius_sd_median_pct_Req=float(100 * np.median(r["der"]["r_mesh"].std(0))),
+                    **({"absolute": {k: q(r["der"][k]) for k in ("D_vol_km", "D_eff_km", "pV", "H_V", "G1", "G2")}
+                        | {"D_eff_over_D_vol": q(np.exp(r["der"]["ln_k"]))}} if spec is not None else {}),
                     convergence=r["conv"], loo=r["loo"], checks=r["checks"],
                     nuts_seconds=r["res"]["seconds"]) for r in runs],
-        sensitivity=sens, runtime_s=time.time() - T0)
+        sensitivity=sens, absolute=absolute_combined(runs) if spec is not None else None,
+        absolute_priors=spec.to_dict() if spec is not None else None, runtime_s=time.time() - T0)
     report.write_summary(os.path.join(a.outdir, "summary_hybrid.json"), summary)
     for r in runs:
         print(diagnostics.format_report(r["name"], r["conv"]["diagnostics"]))
