@@ -61,6 +61,9 @@ def parse(argv=None):
     g.add_argument("--complexity", action="store_true", help="also scan the shape complexity")
     g.add_argument("--npool", type=int, default=2, help="likelihood workers of the global run")
     g.add_argument("--device", default="cpu", choices=["cpu", "gpu"])
+    g.add_argument("--linear-solver", choices=["grouped", "dense"], default="grouped",
+                   help="marginalisation of offsets, colours, size and albedo (dense: full normal equations, "
+                        "the slow reference).")
     g.add_argument("--common-args", default="",
                    help="extra options for run_inversion.py and run_hybrid.py, e.g. \"--size-prior ir\"")
     g.add_argument("--inversion-args", default="", help="extra options for run_inversion.py, e.g. \"--nlive 300\"")
@@ -128,6 +131,8 @@ def main(argv=None):
 
     # 4. + 5. the pipeline
     common = a.common_args
+    if a.linear_solver != "grouped":
+        common = f"--linear-solver {a.linear_solver} " + common
     if a.stations:
         common = f"--stations {shlex.quote(a.stations)} " + common
     if a.absolute:

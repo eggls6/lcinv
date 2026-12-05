@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.3
+
+### Added
+
+- `--linear-solver {grouped,dense}` in `run_inversion.py`, `run_hybrid.py` and `run_target.py`
+  (`linear_solver=` in `ConvexInversion` and `LocalModel`). `dense` marginalises the offsets,
+  colours, size and albedo with the full normal equations, as in 0.3.1 (`lcinv.absphot.gls`,
+  `lcinv.absphot.offsets_and_slope_dense`); `grouped` (default) is the per-group elimination of
+  0.3.2. The choice is stored with the run and used by `lcinv.rebuild`.
+- Third methods note, *Absolute photometry in lcinv: self-consistent diameters and fast
+  marginalisation of survey calibration offsets* (`paper_absolute/`, `docs/papers/absolute_methods.pdf`):
+  the absolute model, the derivation of the grouped elimination, its numerical properties and
+  benchmarks.
+- `tools/bench_linear_solver.py`: timings and agreement of the two solvers, and the accuracy of
+  the relative-mode phase slope.
+
+### Changed
+
+- Relative mode: the phase slope of `offsets_and_slope` is computed from sums centred per group
+  (two passes) instead of the one-pass difference of large sums, which loses digits when the phase
+  angle hardly changes within the lightcurves. Same result in double precision; robust in single
+  precision.
+
+### Documentation
+
+- Guide: how the linear parameters are marginalised (absolute photometry) and the linear solver
+  (performance); the methods-papers page lists the third note.
+- At a fixed shape the two solvers agree to rounding. A complete global-layer likelihood call can
+  differ more, because the inner shape optimisation amplifies rounding differences when it has not
+  converged; the note and the performance page explain this and recommend `--n-inner`.
+
 ## 0.3.2
 
 ### Changed

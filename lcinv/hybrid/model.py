@@ -104,6 +104,11 @@ class LocalModel:
         Mean and sd of the normal prior on ln c_L.
     cohesion : dict, optional
         Cohesion-limit penalty.
+    absolute : lcinv.absphot.AbsSpec or dict, optional
+        Absolute mode.
+    linear_solver : {'grouped', 'dense'}, optional
+        Marginalisation of the linear parameters: per-group elimination (default) or the full
+        normal equations (`lcinv.absphot`); identical results up to rounding.
 
     Attributes
     ----------
@@ -120,10 +125,12 @@ class LocalModel:
 
     def __init__(self, data, field, pole0, P0, sP, t_ref=None, c_lambert=0.1, softplus_T=0.005,
                  ln_jit_prior=(np.log(0.015), 1.0), frame="parallel", smear_nodes=None,
-                 fit_cl=False, ln_cl_prior=(np.log(0.3), 2.0), cohesion=None, absolute=None):
+                 fit_cl=False, ln_cl_prior=(np.log(0.3), 2.0), cohesion=None, absolute=None,
+                 linear_solver="grouped"):
         if absolute is not None and not isinstance(absolute, absphot.AbsSpec):
             absolute = absphot.AbsSpec.from_dict(absolute)
         self.abs = absolute
+        self.linear_solver = absphot.check_solver(linear_solver)
         self.F = field
         self.cohesion = cohesion     # None or dict (lcinv.cohesion.spec_from_args)
         self.k = field.k
@@ -180,7 +187,7 @@ class LocalModel:
     def _setup_absolute(self, alpha, band_idx):
         spec = self.abs
         self.Xabs = jnp.asarray(spec.design(band_idx))
-        self.lblock = absphot.LinearBlock(spec, band_idx)
+        self.lblock = absphot.LinearBlock(spec, band_idx, self.linear_solver)
         gidx, ng = jnp.asarray(self.lblock.gidx), self.lblock.ng
         self._segsum = lambda v: jax.ops.segment_sum(v, gidx, num_segments=ng)
         mu0, prec0 = spec.prior()
@@ -332,7 +339,11 @@ class LocalModel:
             # -nll + corr = sum(point) - 1/2 prior quadratic + corr
             return point, corr - (nll + jnp.sum(point)), gamma, r
         ystar = self.y + 2.5 * jnp.log10(L)
-        eta, logdetA = absphot.offsets_and_slope(jnp, ystar, 1.0 / sig2, self._alpha, self._segsum_rel)
+        if self.linear_solver == "dense":
+            eta, logdetA = absphot.offsets_and_slope_dense(jnp, self.X, ystar, 1.0 / sig2)
+        else:
+            eta, logdetA = absphot.offsets_and_slope(jnp, ystar, 1.0 / sig2, self._alpha, self._segsum_rel,
+                                                     self._gidx)
         r = ystar - eta[:-1][self._gidx] - eta[-1] * self._alpha
         point = -0.5 * (r ** 2 / sig2 + jnp.log(2 * jnp.pi * sig2))
         corr = -0.5 * logdetA + 0.5 * self.p * jnp.log(2 * jnp.pi)

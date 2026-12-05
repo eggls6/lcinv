@@ -9,6 +9,7 @@ python run_target.py [-h] [--outroot OUTROOT] [--data-dir DATA_DIR]
                      [--period-source {auto,damit,ssodnet,sbdb,search}]
                      [--window WINDOW] [--relative] [--hybrid] [--binary]
                      [--complexity] [--npool NPOOL] [--device {cpu,gpu}]
+                     [--linear-solver {grouped,dense}]
                      [--common-args COMMON_ARGS]
                      [--inversion-args INVERSION_ARGS]
                      [--hybrid-args HYBRID_ARGS] [--timeout-h TIMEOUT_H]
@@ -86,9 +87,10 @@ Re-running continues where it stopped (finished stages are skipped); --force rer
 | `--complexity` | off | also scan the shape complexity |
 | `--npool`&nbsp;<code>NPOOL</code> | `2` | likelihood workers of the global run |
 | `--device`&nbsp;<code>DEVICE</code> | `cpu` | One of `cpu`, `gpu`. |
+| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of offsets, colours, size and albedo (dense: full normal equations, the slow reference) One of `grouped`, `dense`. |
 | `--common-args`&nbsp;<code>COMMON_ARGS</code> | `""` | extra options for run_inversion.py and run_hybrid.py, e.g. "--size-prior ir" |
 | `--inversion-args`&nbsp;<code>INVERSION_ARGS</code> | `""` | extra options for run_inversion.py, e.g. "--nlive 300" |
 | `--hybrid-args`&nbsp;<code>HYBRID_ARGS</code> | `""` | extra options for run_hybrid.py |
 | `--timeout-h`&nbsp;<code>TIMEOUT_H</code> | – | time limit per global/hybrid run |
 
-<small>22 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>23 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

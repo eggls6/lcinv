@@ -51,6 +51,30 @@ JAX 0.12.0.1 backend=cpu devices=1 [cpu] preallocate=false
 - Multi-apparition data: restrict the period search with `--search-window`
   ([Period search](period-search.md#data-spanning-several-apparitions)).
 
+## Linear solver
+
+Every likelihood evaluation marginalises the parameters that enter the magnitudes linearly: the
+offset of every photometric group, and in absolute mode also size, albedo and colours. Two solvers
+give the same result:
+
+| `--linear-solver` | Method | Cost |
+|---|---|---|
+| `grouped` (default) | eliminates the group offsets from per-group sums (Schur complement) | about 1 ms for 25,000 points, whatever the number of groups |
+| `dense` | full normal equations (generalised least squares) | 0.03 s with 100 groups, 0.16 s with 300, 1.1 s with 1000 |
+
+The dense solver is the reference implementation. Use it to confirm that a result does not depend
+on the elimination, or as the base for experiments that change the linear model; with more than
+about 50 groups it makes runs several times slower. The option exists in `run_inversion.py`,
+`run_hybrid.py` and `run_target.py`, is stored with the run and is reused when the model is
+rebuilt for post-processing.
+
+At a fixed shape the two solvers agree to rounding. A complete global-layer likelihood call can
+still differ by more, because the inner shape optimisation runs for a fixed number of iterations
+and amplifies rounding differences when it has not converged. If the two solvers give noticeably
+different results, raise `--n-inner` rather than switching solvers. The
+[third methods note](../papers.md#absolute-photometry-and-the-linear-solvers) has the derivation,
+the numerical analysis and the benchmarks.
+
 ## Making the hybrid layer faster
 
 - `--device gpu` with several `--chains` (vectorised on one GPU).

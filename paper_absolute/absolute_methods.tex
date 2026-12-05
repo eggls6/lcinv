@@ -1,0 +1,692 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[authoryear,round]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\T}{^{\mathsf T}}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\code}[1]{\texttt{#1}}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\tr}{tr}
+
+\title{Absolute photometry in \texttt{lcinv}:\\
+self-consistent diameters and fast marginalisation of survey calibration offsets}
+\author{Methods note accompanying \texttt{lcinv} 0.3.3}
+\date{5 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Since version 0.3.0, \texttt{lcinv} can fit its convex and hybrid shape models to \emph{absolute}
+reduced magnitudes, so that the absolute magnitude $H_V$, the phase-function parameters $G_1,G_2$,
+the band colours, the calibration offset of every photometric group and, through an independent
+size or albedo prior, the diameter $D$ and geometric albedo $p_V$ are obtained together with the
+shape and spin. The parameters that enter the magnitudes linearly are marginalised analytically
+at every evaluation of the likelihood. For a numbered asteroid with all Minor Planet Center
+photometry this linear block contains several hundred per-group calibration offsets, and the dense
+generalised-least-squares (GLS) solution, $\mathcal O(Nm^2+m^3)$ for $N$ points and $m$ linear
+parameters, dominated the run time. This note describes the model briefly and the elimination
+used since version 0.3.2 in detail. Because each offset acts on one group only and all points of a
+group share one design row, the offsets can be eliminated with a Schur complement built from
+per-group sums. Each group collapses to a single ``super-observation'' of its weighted mean
+magnitude with variance $1/w_g+\sigma_{\mathrm{cal},g}^2$, and the remaining system has the size of
+the number of physical parameters ($k\approx5$). The marginal likelihood, its gradient and the
+posterior of all linear parameters are exact, at a cost of $\mathcal O(N+n_gk^2+k^3)$. The relative
+mode (free offsets and a common phase slope) reduces to a within-group regression, which since
+version 0.3.3 is evaluated with centred sums for numerical stability. On $N=25\,000$ points, the
+grouped marginalisation and its gradient take $\lesssim1$\,ms independent of the number of
+groups, against 0.16\,s (300 groups) and 1.1\,s (1000 groups) for the dense solve. We discuss the
+numerical properties of both solvers, show that they agree to $10^{-14}$ in relative terms at a
+fixed shape, explain why complete likelihood calls of the global layer can still differ (the
+inner shape optimisation amplifies rounding differences when it has not converged), and describe the
+\code{--linear-solver dense} option that keeps the dense GLS available as a reference and as a
+fallback for model extensions that break the grouped structure.
+\end{abstract}
+
+\tableofcontents
+
+%==========================================================================================
+\section{Introduction}
+\label{sec:intro}
+
+The two earlier methods notes describe the global convex layer of \texttt{lcinv} (Bayesian convex
+inversion with Laplace-marginalised shapes and nested sampling) and the hybrid layer (Hamiltonian
+Monte Carlo of a Gaussian-random-field radius model). In both, the photometry was treated as
+\emph{relative}: each photometric group, a combination of station and band, received a free
+magnitude offset, and a common linear phase slope absorbed the phase dependence. Size, albedo and
+absolute magnitude were absorbed in the offsets, and the shape was dimensionless.
+
+The relative treatment discards information that survey photometry carries. The ephemeris is known
+very precisely, the shape model predicts how the disk-integrated brightness changes with
+geometry, and modern surveys are calibrated to a few hundredths of a magnitude. Fitting absolute
+magnitudes therefore yields $H_V$, $G_1$ and $G_2$ that are consistent with the shape, and,
+combined with an independent size measurement (thermal infrared, occultations, radar) or an
+albedo prior, a diameter and an albedo that are consistent with both. This is the absolute mode,
+introduced in \texttt{lcinv} 0.3.0 and summarised in \S\ref{sec:model}.
+
+The price is a larger linear block. Absolute photometry from many surveys has to allow for an
+unknown calibration error of each station and band, so every group retains an offset, now with an
+informative prior. All photometry of a numbered main-belt asteroid in the Minor Planet Center
+database typically spans 100--500 such groups. In versions 0.3.0 and 0.3.1 the linear block was
+marginalised with a dense GLS solve, whose cost grows with the cube of the number of groups and
+which had to be repeated, with its gradient, at every step of the inner shape optimisation. For
+(45) Eugenia with 450 groups a single likelihood call took $\approx11$\,s.
+
+The structure of the problem allows a much cheaper exact solution, which is the subject of this
+note. Section~\ref{sec:linear} states the Gaussian marginalisation and why it is evaluated so
+often. Section~\ref{sec:grouped} derives the grouped elimination for the absolute mode,
+\S\ref{sec:relative} the corresponding closed form for the relative mode, and
+\S\ref{sec:complexity} compares the costs. Section~\ref{sec:numerics} discusses numerical
+accuracy, \S\ref{sec:validation} the validation and benchmarks, and \S\ref{sec:dense} when and how
+to use the dense solver, together with extensions of the model that would need a generalised
+elimination. The algorithm is summarised in Appendix~\ref{app:algorithm}.
+
+The elimination is not new as linear algebra. It is the absorption of one-way random effects in
+Henderson's mixed-model equations \citep{henderson1975,searle1992} and, for free offsets, the
+within-group (fixed-effects) estimator of panel regression \citep{wooldridge2010}, both instances
+of block elimination with a Schur complement \citep{zhang2005,golub2013}. Its value here is that
+it makes absolute-mode inversion of survey-scale data practical, and that it exposes clearly what
+the data contribute to the physical parameters.
+
+%==========================================================================================
+\section{The absolute photometric model}
+\label{sec:model}
+
+\subsection{Model magnitude}
+For point $i$ of photometric group $g(i)$, observed in band $b(i)$ at phase angle $\alpha_i$, the
+model reduced magnitude is
+\begin{equation}
+  m_i = H_V + C_{b(i)} + \delta_{g(i)} - 2.5\log_{10}\Phi(\alpha_i;G_1,G_2)
+        - 2.5\log_{10}\frac{L_i}{L_{\mathrm{sph}}(\alpha_i)},
+  \label{eq:model}
+\end{equation}
+with
+\begin{equation}
+  H_V = K_0 - \frac{5}{\ln10}\ln D - \frac{2.5}{\ln10}\ln p_V,\qquad K_0=5\log_{10}1329,
+  \label{eq:HV}
+\end{equation}
+$D$ in kilometres. The terms are:
+\begin{itemize}[nosep]
+\item $\Phi$, the IAU $H,G_1,G_2$ phase function \citep{muinonen2010}, with $(G_1,G_2)$ restricted
+  to the physically admissible domain used by recent $H,G_1,G_2$ survey work and sampled through
+  logistic maps onto it. The phase function is shared by all bands.
+\item $L_i$, the disk-integrated brightness of the normalised shape for the Lommel--Seeliger plus
+  Lambert scattering law of the relative model.
+\item $L_{\mathrm{sph}}(\alpha)$, the brightness of the unit sphere with the \emph{same} scattering
+  law and the \emph{same} facet or mesh discretisation, tabulated over phase angle. The shape term
+  is identically zero for a sphere at every phase angle, so the phase darkening of the scattering
+  law is not counted a second time on top of $\Phi$. $\Phi$ carries the phase dependence of the
+  equivalent sphere and the shape term only what the shape changes.
+\item $C_b=m_b-V$, the colour of band $b$ ($C_V\equiv0$), and $\delta_g$, the calibration error of
+  group $g$.
+\end{itemize}
+The diameter definition follows the normalisation of the shape: the global convex layer scales
+the shape to surface area $4\pi$, so $D$ is the diameter of the sphere with the same mean projected
+area, $D_{\mathrm{eff}}$, which is the size a thermal model fits; the hybrid layer scales to volume
+$4\pi/3$, so $D$ is the volume-equivalent diameter $D_{\mathrm{vol}}$. Size priors of the other kind
+are converted with $\ln(D_{\mathrm{eff}}/D_{\mathrm{vol}})$ of the current shape.
+
+\subsection{Linear and nonlinear parameters}
+The nonlinear parameters are the spin state $\vect\theta$ (pole, period, jitter, optionally the
+Lambert weight), the shape and the latent variables of $(G_1,G_2)$. Collect the shape and the
+latents in $\vect z$. Given $(\vect\theta,\vect z)$, define the \emph{reduced residual magnitude}
+\begin{equation}
+  y_i^\ast(\vect\theta,\vect z) = m_i^{\mathrm{obs}} - K_0 + 2.5\log_{10}\Phi(\alpha_i;G_1,G_2)
+  + 2.5\log_{10}\frac{L_i}{L_{\mathrm{sph}}(\alpha_i)} .
+  \label{eq:ystar}
+\end{equation}
+The remaining unknowns enter linearly:
+\begin{equation}
+  y_i^\ast = \vect u_{g(i)}\T\vect a + \delta_{g(i)} + \varepsilon_i,\qquad
+  \varepsilon_i\sim\mathcal N(0,\sigma_i^2),\quad \sigma_i^2=\sigma_{q,i}^2+\sigma_{\mathrm{jit}}^2,
+  \label{eq:linmodel}
+\end{equation}
+with the \emph{physical} linear parameters
+\begin{equation}
+  \vect a = (\ln D,\ \ln p_V,\ C_{b_1},\dots,C_{b_{n_c}})\in\R^k,\qquad k=2+n_c,
+\end{equation}
+($n_c$ non-$V$ bands) and the design row of group $g$,
+\begin{equation}
+  \vect u_g = \Bigl(-\tfrac{5}{\ln10},\ -\tfrac{2.5}{\ln10},\ \vect e_{b(g)}\Bigr),
+\end{equation}
+where $\vect e_{b}$ is the indicator of band $b$ among the colour bands (zero for $V$). The full
+linear vector is $\vect\gamma=(\vect a,\vect\delta)\in\R^m$, $m=k+n_g$.
+
+\subsection{Priors}
+All linear parameters have independent Gaussian priors:
+\begin{equation}
+  \vect a\sim\mathcal N(\vect\mu_a,\Lambda_a^{-1}),\quad \Lambda_a=\diag(\lambda_1,\dots,\lambda_k);\qquad
+  \delta_g\sim\mathcal N(0,\pi_g^{-1}).
+  \label{eq:priors}
+\end{equation}
+$\ln D$ has a literature size prior (from SsODNet, \citealt{berthier2023}, with thermal-infrared
+values used only for the diameter, never for the albedo) or an uninformative
+$\mathcal N(0,5^2)$; $\ln p_V$ a taxonomic or population prior \citep{mahlke2021}; $C_b$ the
+average asteroid colours. The calibration precision $\pi_g=\sigma_{\mathrm{cal},g}^{-2}$ depends
+on the station: $\sigma_{\mathrm{cal}}=0.02$\,mag for Rubin and Gaia, 0.04 for ATLAS, ZTF and
+Pan-STARRS, 0.10 for Catalina, 0.15 otherwise. Lightcurves calibrated only relatively (DAMIT,
+uncalibrated observers) receive $\sigma_{\mathrm{cal}}=10$\,mag, i.e.\ an effectively free offset.
+The user guide lists every prior and its command-line option.
+
+Optical photometry alone constrains only $H_V$, i.e.\ the combination $2\ln D+\ln p_V$; the size
+and albedo priors separate the two. This is built into the linear model: the first two columns of
+every $\vect u_g$ are proportional, and only the prior makes $\Lambda_a$ and hence the posterior
+precision non-singular.
+
+%==========================================================================================
+\section{Gaussian marginalisation of the linear block}
+\label{sec:linear}
+
+\subsection{Marginal likelihood}
+Write the model \eqref{eq:linmodel} for all points as $\vect y^\ast=\mathsf X\vect\gamma+\vect\varepsilon$,
+with $\mathsf X\in\R^{N\times m}$, $\mathsf W=\diag(\sigma_i^{-2})$, prior
+$\vect\gamma\sim\mathcal N(\vect\mu,\Lambda^{-1})$ with $\Lambda=\diag(\Lambda_a,\pi_1,\dots,\pi_{n_g})$
+and $\vect\mu=(\vect\mu_a,\vect0)$. The standard result \citep[e.g.][\S2.7]{rasmussen2006} is
+\begin{align}
+  \ln p(\vect y^\ast\mid\vect\theta,\vect z)
+  &= -\tfrac12\,\vect r\T\mathsf W\vect r
+     -\tfrac12(\hat{\vect\gamma}-\vect\mu)\T\Lambda(\hat{\vect\gamma}-\vect\mu)
+     -\tfrac12\sum_i\ln(2\pi\sigma_i^2)
+     -\tfrac12\ln\det\mathsf A+\tfrac12\ln\det\Lambda,
+  \label{eq:marg}\\
+  \mathsf A &= \mathsf X\T\mathsf W\mathsf X+\Lambda,\qquad
+  \hat{\vect\gamma}=\mathsf A^{-1}\bigl(\mathsf X\T\mathsf W\vect y^\ast+\Lambda\vect\mu\bigr),\qquad
+  \vect r=\vect y^\ast-\mathsf X\hat{\vect\gamma}.
+  \label{eq:gls}
+\end{align}
+$\hat{\vect\gamma}$ is the posterior mean and $\mathsf A$ the posterior precision of
+$\vect\gamma$. In the code, \code{absphot.gls} evaluates \eqref{eq:marg}--\eqref{eq:gls} densely:
+the ``negative log-likelihood'' \code{nll} collects the first three terms and the
+``marginalisation correction'' \code{corr} the last two.
+
+\subsection{Where it is evaluated}
+The marginal \eqref{eq:marg} depends on $(\vect\theta,\vect z)$ through $\vect y^\ast$ and on
+$\vect\theta$ through the jitter in $\mathsf W$. It is evaluated:
+\begin{itemize}[nosep]
+\item in the \emph{global layer}, inside the inner optimisation that finds the conditional mode of
+  $\vect z$ at a spin state, followed by the Laplace approximation. With the default settings this
+  is $\approx3\times(40+80)$ L-BFGS iterations per likelihood call, each needing the value and the
+  gradient with respect to $\vect z$, and the nested sampler makes many thousands of likelihood calls;
+\item in the \emph{hybrid layer}, at every leapfrog step of NUTS \citep{hoffman2014}, with the
+  gradient with respect to all parameters.
+\end{itemize}
+The linear block therefore sits in the innermost loop of both layers, and its gradient matters as
+much as its value. Both are obtained by automatic differentiation in JAX \citep{jax2018}.
+
+\subsection{Cost of the dense solution}
+Forming $\mathsf X\T\mathsf W\mathsf X$ costs $\mathcal O(Nm^2)$, factorising $\mathsf A$ costs
+$\mathcal O(m^3)$, and $\mathsf X$ itself needs $\mathcal O(Nm)$ memory: 200\,MB for $N=25\,000$
+and $m=1000$ in double precision. Reverse-mode differentiation repeats these costs. With
+$n_g\gtrsim100$ the dense solve dominates the likelihood.
+
+%==========================================================================================
+\section{Grouped elimination of the calibration offsets}
+\label{sec:grouped}
+
+\subsection{Structure}
+Two properties of \eqref{eq:linmodel} make the problem cheap:
+\begin{enumerate}[nosep,label=(\roman*)]
+\item each offset $\delta_g$ acts on the points of group $g$ only, and the offsets have independent
+  priors, so the $\vect\delta\vect\delta$ block of $\mathsf A$ is \emph{diagonal};
+\item all points of a group share the same design row $\vect u_g$ for $\vect a$, because the
+  group fixes the band.
+\end{enumerate}
+Define the per-group sums
+\begin{equation}
+  w_g = \sum_{i\in g}\sigma_i^{-2},\qquad s_g=\sum_{i\in g}\sigma_i^{-2}y_i^\ast,\qquad
+  \bar y_g = s_g/w_g .
+  \label{eq:sums}
+\end{equation}
+By (ii), $\mathsf X\T\mathsf W\mathsf X$ and $\mathsf X\T\mathsf W\vect y^\ast$ depend on the
+data only through $w_g$ and $s_g$:
+\begin{equation}
+  \mathsf A = \begin{pmatrix}
+    \sum_g w_g\vect u_g\vect u_g\T+\Lambda_a & \mathsf B\\
+    \mathsf B\T & \mathsf D
+  \end{pmatrix},\qquad
+  \mathsf B=\bigl(w_1\vect u_1,\dots,w_{n_g}\vect u_{n_g}\bigr),\qquad
+  \mathsf D=\diag(w_g+\pi_g),
+  \label{eq:Ablocks}
+\end{equation}
+\begin{equation}
+  \mathsf X\T\mathsf W\vect y^\ast+\Lambda\vect\mu=
+  \begin{pmatrix}\sum_g s_g\vect u_g+\Lambda_a\vect\mu_a\\ \vect s\end{pmatrix}.
+\end{equation}
+
+\subsection{Schur complement}
+\begin{proposition}[Grouped marginalisation]
+\label{prop:grouped}
+Let $f_g=\pi_g/(w_g+\pi_g)\in(0,1]$ and
+\begin{equation}
+  \mathsf S=\sum_g w_gf_g\,\vect u_g\vect u_g\T+\Lambda_a,\qquad
+  \vect\rho=\sum_g s_gf_g\,\vect u_g+\Lambda_a\vect\mu_a .
+  \label{eq:S}
+\end{equation}
+Then the posterior mean of the linear parameters is
+\begin{equation}
+  \hat{\vect a}=\mathsf S^{-1}\vect\rho,\qquad
+  \hat\delta_g=\frac{s_g-w_g\,\vect u_g\T\hat{\vect a}}{w_g+\pi_g}
+             =\frac{w_g}{w_g+\pi_g}\bigl(\bar y_g-\vect u_g\T\hat{\vect a}\bigr),
+  \label{eq:solution}
+\end{equation}
+and
+\begin{equation}
+  \ln\det\mathsf A=\ln\det\mathsf S+\sum_g\ln(w_g+\pi_g).
+  \label{eq:logdet}
+\end{equation}
+\end{proposition}
+\begin{proof}
+$\mathsf D$ is diagonal and positive, so the $\vect\delta$ equations of
+$\mathsf A\hat{\vect\gamma}=\mathsf X\T\mathsf W\vect y^\ast+\Lambda\vect\mu$ give
+$\hat{\vect\delta}=\mathsf D^{-1}(\vect s-\mathsf B\T\hat{\vect a})$, which is the second equation
+of \eqref{eq:solution}. Substituting into the $\vect a$ equations gives
+$(\mathsf A_{aa}-\mathsf B\mathsf D^{-1}\mathsf B\T)\hat{\vect a}
+=\sum_gs_g\vect u_g+\Lambda_a\vect\mu_a-\mathsf B\mathsf D^{-1}\vect s$. The matrix is the Schur
+complement of $\mathsf D$,
+$\sum_g\bigl(w_g-w_g^2/(w_g+\pi_g)\bigr)\vect u_g\vect u_g\T+\Lambda_a
+=\sum_gw_gf_g\vect u_g\vect u_g\T+\Lambda_a=\mathsf S$, and the right-hand side is
+$\sum_g\bigl(s_g-w_gs_g/(w_g+\pi_g)\bigr)\vect u_g+\Lambda_a\vect\mu_a=\vect\rho$. The determinant
+identity \eqref{eq:logdet} is the block determinant formula
+$\det\mathsf A=\det\mathsf D\,\det(\mathsf A_{aa}-\mathsf B\mathsf D^{-1}\mathsf B\T)$
+\citep{zhang2005}.
+\end{proof}
+
+The remaining terms of \eqref{eq:marg} need no further structure: the residuals
+$r_i=y^\ast_i-\vect u_{g(i)}\T\hat{\vect a}-\hat\delta_{g(i)}$ cost $\mathcal O(N)$, the prior
+quadratic form is a sum over $k+n_g$ terms, and $\ln\det\Lambda=\sum\ln\lambda_j+\sum_g\ln\pi_g$.
+The method returns exactly the quantities of the dense solve, so it is a drop-in replacement
+(\code{absphot.LinearBlock.solve}).
+
+\subsection{Interpretation: one super-observation per group}
+Equation \eqref{eq:S} has a simple meaning. The factor
+\begin{equation}
+  w_gf_g=\frac{w_g\pi_g}{w_g+\pi_g}=\frac{1}{w_g^{-1}+\pi_g^{-1}}
+  =\frac{1}{\sigma_{\mathrm{stat},g}^2+\sigma_{\mathrm{cal},g}^2}
+\end{equation}
+is the inverse of the statistical variance of the group mean, $1/w_g$, plus the calibration variance,
+and $s_gf_g=w_gf_g\,\bar y_g$. Hence
+\begin{equation}
+  \mathsf S=\sum_g\frac{\vect u_g\vect u_g\T}{\sigma_{\mathrm{stat},g}^2+\sigma_{\mathrm{cal},g}^2}+\Lambda_a,\qquad
+  \vect\rho=\sum_g\frac{\vect u_g\,\bar y_g}{\sigma_{\mathrm{stat},g}^2+\sigma_{\mathrm{cal},g}^2}+\Lambda_a\vect\mu_a:
+\end{equation}
+\emph{for the physical parameters, every group acts as a single observation of its weighted mean
+residual magnitude $\bar y_g$, with the statistical and the calibration error added in quadrature.}
+The scatter of the points within a group about their mean carries no information on $\vect a$:
+it informs the shape and spin through $\vect y^\ast$, not the absolute level. Consequences:
+\begin{itemize}[nosep]
+\item A group with many points cannot determine $H_V$ better than its calibration error allows:
+  $w_gf_g\to\pi_g$ as $w_g\to\infty$. A thousand ZTF points in one band constrain the absolute
+  level no better than $\pm0.04$\,mag.
+\item A group with a free offset ($\pi_g\to0$) contributes nothing to $\vect a$ ($f_g\to0$),
+  as it should: a relative lightcurve says nothing about the absolute brightness. Its offset is then
+  $\hat\delta_g=\bar y_g-\vect u_g\T\hat{\vect a}$, the relative-mode solution.
+\item The posterior offset $\hat\delta_g$ shrinks the group's mean residual towards zero with the
+  usual factor $w_g/(w_g+\pi_g)$ of a random-effects model \citep{henderson1975}.
+\end{itemize}
+
+\subsection{Posterior covariance and draws}
+The marginal likelihood needs only \eqref{eq:solution} and \eqref{eq:logdet}. For reporting and
+for posterior draws of the physical quantities, the code assembles the full precision $\mathsf A$
+from \eqref{eq:Ablocks} on request (\code{want\_A}; $\mathcal O(m^2)$ memory, once per run). The
+block inverse is
+\begin{equation}
+  \mathsf A^{-1}=\begin{pmatrix}
+    \mathsf S^{-1} & -\mathsf S^{-1}\mathsf B\mathsf D^{-1}\\
+    -\mathsf D^{-1}\mathsf B\T\mathsf S^{-1} & \mathsf D^{-1}+\mathsf D^{-1}\mathsf B\T\mathsf S^{-1}\mathsf B\mathsf D^{-1}
+  \end{pmatrix},
+\end{equation}
+so the posterior covariance of the physical parameters is simply $\mathsf S^{-1}$, a $k\times k$
+matrix. Exact draws of the whole block are also available in $\mathcal O(n_gk)$:
+$\vect a\sim\mathcal N(\hat{\vect a},\mathsf S^{-1})$, then
+$\delta_g\mid\vect a\sim\mathcal N\bigl((s_g-w_g\vect u_g\T\vect a)/(w_g+\pi_g),\,(w_g+\pi_g)^{-1}\bigr)$
+independently. Version 0.3.3 still draws from the dense $\mathsf A^{-1}$ in post-processing, where
+the cost is paid once.
+
+\subsection{Gradients}
+The gradient of the marginal with respect to $(\vect\theta,\vect z)$ flows through $\vect y^\ast$
+and $\sigma_{\mathrm{jit}}$ into the group sums. In JAX the sums are segment sums
+(\code{jax.ops.segment\_sum}), whose adjoint is a gather, and the only dense linear algebra is the
+$k\times k$ solve and log-determinant of $\mathsf S$. Reverse-mode differentiation therefore costs a
+small constant times the forward pass, $\mathcal O(N+n_gk^2+k^3)$, whereas differentiating the
+dense solve costs another $\mathcal O(Nm^2+m^3)$.
+
+%==========================================================================================
+\section{The relative mode: free offsets and one phase slope}
+\label{sec:relative}
+
+In the relative mode the model magnitude is
+$-2.5\log_{10}L_i+o_{g(i)}+\beta\alpha_i$ with free offsets $o_g$ and a common phase slope $\beta$.
+The design matrix is $\mathsf X=[\text{one-hot}(g),\ \vect\alpha]$ and the prior is flat. With
+$y_i=m_i^{\mathrm{obs}}+2.5\log_{10}L_i$, the group sums \eqref{eq:sums} and the weighted group
+means $\bar\alpha_g$, $\bar y_g$, elimination of the offsets gives the within-group regression
+\begin{equation}
+  \hat\beta=\frac{\sum_i\sigma_i^{-2}(\alpha_i-\bar\alpha_{g(i)})(y_i-\bar y_{g(i)})}
+                {\sum_i\sigma_i^{-2}(\alpha_i-\bar\alpha_{g(i)})^2},\qquad
+  \hat o_g=\bar y_g-\bar\alpha_g\hat\beta,
+  \label{eq:within}
+\end{equation}
+\begin{equation}
+  \ln\det(\mathsf X\T\mathsf W\mathsf X)=\sum_g\ln w_g+\ln\sum_i\sigma_i^{-2}(\alpha_i-\bar\alpha_{g(i)})^2 .
+  \label{eq:logdet_rel}
+\end{equation}
+This is the fixed-effects (``within'') estimator of panel regression \citep{wooldridge2010} and
+the limit $\pi_g\to0$ of Proposition~\ref{prop:grouped} with a covariate that varies within the
+groups (\S\ref{sec:extensions}). The slope is determined only by how the phase angle changes
+within each group. A single-night lightcurve, during which $\alpha$ barely changes, contributes to
+the offsets but hardly to $\hat\beta$.
+
+The global layer profiles the offsets and slope (the log-determinant does not depend on the
+shape and is constant in the inner optimisation); the hybrid layer marginalises them with a flat
+prior and adds $-\tfrac12$\eqref{eq:logdet_rel}. Both use \code{absphot.offsets\_and\_slope}.
+
+\begin{remark}[One-pass and centred sums]
+Version 0.3.2 evaluated the numerator and denominator of \eqref{eq:within} in one pass,
+$\sum\sigma_i^{-2}\alpha_i^2-\sum_gw_g\bar\alpha_g^2$ and analogously for the numerator. This is
+the textbook one-pass variance and suffers from cancellation when the within-group spread of
+$\alpha$ is small compared with $\alpha$ itself \citep{chan1983,higham2002}. Version 0.3.3 forms
+$\bar\alpha_g$ and $\bar y_g$ first and then sums centred products (two passes over the data, still
+$\mathcal O(N)$). Section~\ref{sec:numerics} quantifies the difference.
+\end{remark}
+
+%==========================================================================================
+\section{Computational cost}
+\label{sec:complexity}
+
+Table~\ref{tab:cost} compares the two solvers. With $k\approx5$, the grouped solver is linear in
+the number of points and, for all practical purposes, independent of the number of groups; the
+$\mathcal O(N)$ segment sums are of the same order as the residuals that any likelihood has to
+compute. The dense solver is quadratic in the number of groups in its data pass and cubic in its
+factorisation.
+
+\begin{table}[ht]
+\centering
+\caption{Cost of one evaluation of the marginal likelihood \eqref{eq:marg} for $N$ points,
+$n_g$ groups and $k$ physical linear parameters ($m=k+n_g$). The gradient costs a small multiple
+of the same.}
+\label{tab:cost}
+\begin{tabular}{lll}
+\toprule
+ & dense GLS (\code{gls}) & grouped (\code{LinearBlock}) \\
+\midrule
+data pass & $\mathcal O(Nm^2)$ for $\mathsf X\T\mathsf W\mathsf X$ & $\mathcal O(N)$ segment sums \\
+factorisation & $\mathcal O(m^3)$ & $\mathcal O(n_gk^2+k^3)$ \\
+residuals & $\mathcal O(Nm)$ & $\mathcal O(N)$ \\
+memory & $\mathcal O(Nm+m^2)$ & $\mathcal O(N+n_gk)$ \\
+posterior covariance & $\mathcal O(m^3)$ & $\mathsf S^{-1}$: $\mathcal O(k^3)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%==========================================================================================
+\section{Numerical accuracy}
+\label{sec:numerics}
+
+\subsection{Exactness}
+Proposition~\ref{prop:grouped} and \eqref{eq:within}--\eqref{eq:logdet_rel} are algebraic
+identities: both solvers compute the same quantities, and they differ only in the order of the
+floating-point operations. In double precision the marginal log-likelihood and its gradient agree
+to $\sim10^{-14}$ relative (\S\ref{sec:validation}).
+
+\subsection{Absolute mode}
+The grouped solver is at least as well conditioned as the dense one in the absolute mode:
+\begin{itemize}[nosep]
+\item $\mathsf S$ is symmetric positive definite with eigenvalues $\ge\min_j\lambda_j$ (the
+  physical priors), and it is a sum of positive terms, so no cancellation occurs in forming it. The
+  dense $\mathsf A$, by contrast, combines precisions that differ by many orders of magnitude
+  ($w_g\sim10^7$ for a well-observed group, $\pi_g=10^{-2}$ for a free one), which raises its
+  condition number.
+\item $f_g\in(0,1]$ and $w_g+\pi_g>0$ always, so a group whose weights all vanish (e.g.\ after
+  masking) is harmless.
+\item The subtraction in $\hat\delta_g=w_g(\bar y_g-\vect u_g\T\hat{\vect a})/(w_g+\pi_g)$ involves
+  magnitudes of order unity and loses no significant digits.
+\end{itemize}
+
+\subsection{Relative mode}
+The only cancellation-prone quantity is the within-group spread of the phase angle in
+\eqref{eq:within}. Figure~\ref{fig:bench}b shows the error of $\hat\beta$ on synthetic data (60
+lightcurves of 40 points at phase angles between $3^\circ$ and $30^\circ$) as the spread of
+$\alpha$ within each lightcurve shrinks from $10^\circ$ to $10^{-4}$ degrees, against an
+extended-precision reference, in units of the posterior standard deviation of $\hat\beta$. All
+three variants (dense LU solve, one-pass sums, centred sums) lose accuracy as the problem becomes
+ill-conditioned except the centred form, which stays at the level of $10^{-15}$ absolute
+throughout because it never forms the large, nearly equal quantities whose difference is the
+within-group spread. The dense LU solve is \emph{not} more accurate than the closed form: it is
+the least accurate of the three, because it works with the same ill-conditioned normal matrix in
+an explicit, larger form. Even so, the worst error, at a spread of $10^{-4}$ degrees, is
+$3\times10^{-5}$ posterior standard deviations, so in double precision none of this matters in
+practice. In single precision, which a GPU may use, the errors grow by a factor of $\sim10^9$
+and the one-pass and dense forms would fail first, which is the reason for the change in 0.3.3.
+
+A group whose weights all vanish makes $\ln w_g=-\infty$ in the relative mode. The dense normal
+matrix is then singular too. Groups are built from the data and are never empty, but a future
+masking scheme that removes a whole lightcurve must also remove its group.
+
+\subsection{Determinism}
+Segment sums (scatter-adds) on GPUs may accumulate in a non-deterministic order, so repeated runs
+can differ in the last bits; reductions inside dense GPU kernels can behave the same way. On CPUs
+both solvers are deterministic.
+
+\subsection{Sensitivity of the inner optimisation}
+\label{sec:inner}
+At a \emph{fixed} inner vector $\vect z$ the two solvers agree to rounding: on the synthetic data
+of \S\ref{sec:bench} the objective of the inner optimisation differs by $5\times10^{-16}$
+relative. A \emph{complete} likelihood call of the global layer, however, runs an L-BFGS
+optimisation of $\vect z$ for a fixed number of iterations. When the optimisation has not
+converged, L-BFGS amplifies differences in the last bits of the gradient into different iterates,
+and in a multimodal objective it can end in a different local optimum. Table~\ref{tab:full} shows
+this on synthetic absolute photometry with $N=10\,000$ points: with the default 80 iterations of the
+full stage, the two solvers give $\ln L$ values that differ by 0.002 to 15, and the gradient norm at
+the end is still large. With 400 iterations the differences fall to $\le0.07$. The difference
+therefore measures the convergence of the inner optimisation, not an error of either solver;
+changing the solver perturbs the optimisation much as changing its starting points would. The
+global-optimum checks of the first methods note monitor exactly this, and with large absolute
+data sets it is worth checking them and, if needed, raising \code{--n-inner}. The hybrid layer has
+no inner optimisation, and its log density agrees between the solvers to rounding.
+
+%==========================================================================================
+\section{Validation and benchmarks}
+\label{sec:validation}
+
+\subsection{Unit tests}
+The test suite checks, on synthetic data with random weights, groups, free and calibrated
+offsets and a shifted size prior:
+\begin{itemize}[nosep]
+\item \code{LinearBlock.solve} against \code{gls}: posterior mean, precision, quadratic terms,
+  marginalisation correction and residuals agree to $10^{-9}$;
+\item \code{offsets\_and\_slope} (centred and one-pass) against the normal equations and the
+  dense \code{offsets\_and\_slope\_dense}: offsets, slope and log-determinant to $10^{-10}$;
+\item the global-layer objective, its gradient and the linear parameters at a fixed inner vector,
+  and the hybrid-layer log density and gradient, with \code{linear\_solver='grouped'} and
+  \code{'dense'}, in both the relative and the absolute mode;
+\item the recovery of $H_V$, $G_1$, $G_2$ and the colours from synthetic absolute photometry in
+  both layers.
+\end{itemize}
+
+\subsection{Benchmarks}
+\label{sec:bench}
+\code{tools/bench\_linear\_solver.py} times the jitted marginal likelihood of the linear block and
+its gradient with respect to $\vect y^\ast$ (what the inner optimisation needs) on a CPU with two
+cores, for $N=25\,000$ points spread over 3 to 1000 groups (Fig.~\ref{fig:bench}a,
+Table~\ref{tab:bench}). The grouped solver takes 0.4--1\,ms per evaluation, independent of the
+number of groups. The dense solver grows from 1.5\,ms (3 groups) to 0.16\,s (300 groups) and
+1.1\,s (1000 groups) for value and gradient, i.e.\ 200--1500 times slower in the regime of
+all-MPC photometry. The two agree to $\le2.3\times10^{-10}$ in $\ln L$ (values of order
+$5\times10^4$, so $\sim5\times10^{-15}$ relative) and to $2\times10^{-12}$ in the gradient.
+
+\begin{table}[ht]
+\centering
+\caption{Marginal likelihood of the linear block and its gradient, $N=25\,000$, median of three
+timings after compilation (2 CPU cores, double precision).}
+\label{tab:bench}
+\input{bench_table.tex}
+\end{table}
+
+For complete global-layer likelihood calls (absolute mode, $\ell_{\max}=4$, 400 facets, three
+starts of the inner optimisation, $N=10\,000$), the grouped solver brings the cost of the linear
+block below that of the scattering computation, so the time per call becomes almost independent of
+the number of groups: 2.0--2.2\,s, against 2.3, 8.6 and 14.4\,s for the dense solver with 10, 100 and
+300 groups (Table~\ref{tab:full}). The 0.3.1 timings for (45) Eugenia with all MPC photometry
+(11\,s per call with 450 groups, 1.1\,s with the grouped solver, about $25\,000$ points but
+different settings) are consistent with these numbers.
+
+\begin{table}[ht]
+\centering
+\caption{One complete global-layer likelihood call (inner optimisation included), absolute mode,
+synthetic data with $N=10\,000$, 2 CPU cores. Times are medians after compilation. $|\Delta\ln L|$
+is the difference between the two solvers with 80 (default) and 400 iterations of the full inner
+stage; it comes from the inner optimisation (\S\ref{sec:inner}).}
+\label{tab:full}
+\input{full_table.tex}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_bench.pdf}
+\caption{(a) Time per evaluation of the marginal likelihood of the linear block (faint) and of its
+value and gradient (solid), $N=25\,000$ points, against the number of photometric groups.
+(b) Relative mode: error of the phase slope against an extended-precision reference, in units of
+its posterior standard deviation, as the phase-angle spread within each lightcurve shrinks.}
+\label{fig:bench}
+\end{figure}
+
+%==========================================================================================
+\section{The dense solver and extensions of the model}
+\label{sec:dense}
+
+\subsection{Selecting the solver}
+Both solvers are available in both layers and both modes:
+\begin{verbatim}
+python run_target.py 45 --linear-solver dense
+python run_inversion.py data/45_ades.csv --designation 45 \
+       --absolute --linear-solver dense
+python run_hybrid.py ... --linear-solver dense
+\end{verbatim}
+In Python, pass \code{linear\_solver='dense'} to \code{ConvexInversion} or
+\code{LocalModel}. The choice is stored with the run, so
+\code{lcinv.rebuild} and all post-processing scripts rebuild the model with the same solver. The
+default is \code{grouped}. The dense solver is meant
+\begin{itemize}[nosep]
+\item as a reference, e.g.\ to confirm that a surprising result does not depend on the
+  elimination;
+\item as the starting point for experiments that break the grouped structure (below), which can be
+  prototyped by changing the design matrix and prior of \code{gls} without touching the
+  elimination.
+\end{itemize}
+It gives the same posterior, so there is no statistical reason to prefer it, and with more than
+$\sim50$ groups it is much slower.
+
+\subsection{Extensions that need a generalised elimination}
+\label{sec:extensions}
+The grouped solver relies on independent priors, one offset per group and one design row per
+group. Three natural extensions break one of these and would require either the dense solver or
+a generalisation of Proposition~\ref{prop:grouped}:
+\begin{enumerate}[nosep]
+\item \emph{Covariates that vary within a group}, e.g.\ a band-dependent phase coefficient
+  (phase reddening), an airmass term or a colour term of the photometric system. With design rows
+  $\vect x_i$ for $\vect a$, the elimination still works because $\mathsf D$ stays diagonal; it needs
+  the per-group moments $\mathsf M_g=\sum_{i\in g}\sigma_i^{-2}\vect x_i\vect x_i\T$ and
+  $\vect b_g=\sum_{i\in g}\sigma_i^{-2}\vect x_i$:
+  \begin{equation}
+    \mathsf S=\sum_g\Bigl(\mathsf M_g-\frac{\vect b_g\vect b_g\T}{w_g+\pi_g}\Bigr)+\Lambda_a,\qquad
+    \vect\rho=\sum_g\Bigl(\vect t_g-\frac{\vect b_gs_g}{w_g+\pi_g}\Bigr)+\Lambda_a\vect\mu_a,
+  \end{equation}
+  with $\vect t_g=\sum_{i\in g}\sigma_i^{-2}\vect x_iy^\ast_i$, at a cost of $\mathcal O(Nk^2)$.
+  The relative-mode slope \eqref{eq:within} is the case $\vect x_i=\alpha_i$, $\pi_g=0$, in which
+  the bracket becomes the centred second moment. For numerical stability the moments should be
+  centred per group, as in \S\ref{sec:relative}.
+\item \emph{Correlated calibration offsets}, e.g.\ a common zero-point error of all bands of one
+  survey, $\delta_g=\zeta_{s(g)}+\xi_g$. Either add the survey terms $\zeta_s$ to the physical block
+  (their columns vary between groups but are constant within a group, so the current solver
+  applies with a larger $k$), or eliminate block-diagonal offset priors station by station.
+\item \emph{More than one common covariate in the relative mode}: replace the scalar slope by a
+  small $k_s\times k_s$ within-group system.
+\end{enumerate}
+None of these is implemented in 0.3.3.
+
+%==========================================================================================
+\section{Summary}
+\label{sec:summary}
+
+The absolute mode of \texttt{lcinv} marginalises size, albedo, colours and one calibration offset
+per photometric group analytically at every likelihood evaluation. Because the offsets have
+independent priors and each acts on one group with a single design row, they can be eliminated
+exactly from per-group sums. Each group then acts on the physical parameters as one observation of
+its mean residual magnitude with statistical and calibration errors added in quadrature, the
+remaining system has the dimension of the physical parameters, and the cost becomes linear in the
+number of points and essentially independent of the number of groups. The relative mode reduces
+in the same way to a within-group regression for the phase slope, now evaluated with centred sums.
+The dense GLS remains available through \code{--linear-solver dense} as a reference and as a
+base for model extensions.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+%==========================================================================================
+\appendix
+\section{Algorithm}
+\label{app:algorithm}
+
+\begin{algorithm}[ht]
+\caption{Grouped marginalisation of the linear block (\code{LinearBlock.solve}).}
+\begin{algorithmic}[1]
+\Require residual magnitudes $y^\ast_i$, variances $\sigma_i^2$, group index $g(i)$; per group
+  design row $\vect u_g$ and offset precision $\pi_g$; physical prior $(\vect\mu_a,\Lambda_a)$,
+  shift of the size prior mean
+\State $W_i\gets\sigma_i^{-2}$; \quad $w_g\gets\sum_{i\in g}W_i$; \quad $s_g\gets\sum_{i\in g}W_iy^\ast_i$
+  \Comment{segment sums, $\mathcal O(N)$}
+\State $f_g\gets\pi_g/(w_g+\pi_g)$
+\State $\mathsf S\gets\sum_gw_gf_g\vect u_g\vect u_g\T+\Lambda_a$; \quad
+  $\vect\rho\gets\sum_gs_gf_g\vect u_g+\Lambda_a\vect\mu_a$ \Comment{$\mathcal O(n_gk^2)$}
+\State $\hat{\vect a}\gets\mathsf S^{-1}\vect\rho$ \Comment{$k\times k$}
+\State $\hat\delta_g\gets(s_g-w_g\vect u_g\T\hat{\vect a})/(w_g+\pi_g)$
+\State $r_i\gets y^\ast_i-\vect u_{g(i)}\T\hat{\vect a}-\hat\delta_{g(i)}$ \Comment{gather, $\mathcal O(N)$}
+\State $\mathrm{nll}\gets\tfrac12\sum_iW_ir_i^2+\tfrac12(\hat{\vect a}-\vect\mu_a)\T\Lambda_a(\hat{\vect a}-\vect\mu_a)
+  +\tfrac12\sum_g\pi_g\hat\delta_g^2+\tfrac12\sum_i\ln(2\pi\sigma_i^2)$
+\State $\mathrm{corr}\gets-\tfrac12\bigl[\ln\det\mathsf S+\sum_g\ln(w_g+\pi_g)\bigr]+\tfrac12\bigl[\sum_j\ln\lambda_j+\sum_g\ln\pi_g\bigr]$
+\State \Return $\hat{\vect\gamma}=(\hat{\vect a},\hat{\vect\delta})$, $\mathrm{nll}$, $\mathrm{corr}$, $\vect r$
+  \Comment{$\ln p=-\mathrm{nll}+\mathrm{corr}$}
+\end{algorithmic}
+\end{algorithm}
+
+\section{Notation}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+$N$, $i$ & number of points, point index \\
+$n_g$, $g$, $g(i)$ & number of photometric groups (station $\times$ band), group index, group of point $i$ \\
+$\vect a\in\R^k$ & physical linear parameters $(\ln D,\ln p_V,C_b)$ \\
+$\delta_g$, $\pi_g$ & calibration offset of group $g$ and its prior precision $\sigma_{\mathrm{cal},g}^{-2}$ \\
+$\vect u_g$ & design row of group $g$ for $\vect a$ \\
+$y^\ast_i$ & residual magnitude after shape, phase function and $K_0$ \eqref{eq:ystar} \\
+$\sigma_i^2$, $W_i$ & total variance (quoted plus jitter) and weight of point $i$ \\
+$w_g$, $s_g$, $\bar y_g$ & per-group weight, weighted sum and weighted mean of $y^\ast$ \\
+$\mathsf A$, $\mathsf S$ & posterior precision of $\vect\gamma$, Schur complement for $\vect a$ \\
+$f_g$ & shrinkage factor $\pi_g/(w_g+\pi_g)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\end{document}

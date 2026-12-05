@@ -17,8 +17,13 @@ Gaussian priors:
 * ``delta_g``: the calibration error of the group (`lcinv.photometry.calib_sd`; relative
   lightcurves get an uninformative sd of 10 mag).
 
-They are therefore marginalised analytically (`gls`), exactly as the free offsets were
-profiled before: optical photometry alone constrains only ``H_V``, i.e. the combination
+They are therefore marginalised analytically, exactly as the free offsets were profiled
+before. Two solvers give the same result: ``'grouped'`` (`LinearBlock`, default) eliminates the
+group offsets from per-group sums; ``'dense'`` (`gls`) solves the full normal equations and is
+kept as the reference and as a fallback (``--linear-solver dense``). The relative mode has the
+same pair, `offsets_and_slope` and `offsets_and_slope_dense`.
+
+Optical photometry alone constrains only ``H_V``, i.e. the combination
 ``2 ln D + ln p_V``; the size prior separates the two.
 
 Which diameter ``D`` is depends on the shape normalisation of the layer: ``'eff'`` (global
@@ -236,16 +241,22 @@ class LinearBlock:
 
     The cost is O(N + n_groups k^2 + k^3) with k = 2 + n_colours, instead of O(N m^2 + m^3) with
     m = k + n_groups: what makes data sets with hundreds of station/band groups (all MPC
-    photometry of a numbered asteroid) practical. `gls` is the dense reference.
+    photometry of a numbered asteroid) practical.
+
+    With ``method='dense'`` the same quantities come from `gls` on the full design matrix
+    (O(N m^2 + m^3)): the reference implementation, and a fallback for experiments that break the
+    grouped structure.
 
     Parameters
     ----------
     spec : AbsSpec
     band_idx : array_like
         Group index of every point.
+    method : {'grouped', 'dense'}
     """
 
-    def __init__(self, spec, band_idx):
+    def __init__(self, spec, band_idx, method="grouped"):
+        self.method = check_solver(method)
         self.gidx = np.asarray(band_idx, int)
         self.ng = len(spec.groups)
         G = spec.design(np.arange(self.ng))
@@ -254,6 +265,9 @@ class LinearBlock:
         mu0, prec0 = spec.prior()
         self.mu_a, self.P_a, self.P_d = mu0[:self.ka], prec0[:self.ka], prec0[self.ka:]
         self.m = G.shape[1]
+        if self.method == "dense":
+            self.X = G[self.gidx]
+            self.mu0, self.prec0 = mu0, prec0
 
     def solve(self, xp, ystar, sig2, mu_shift=0.0, segsum=None, want_A=False):
         """As `gls` (same return values; ``A`` is None unless `want_A`).
@@ -266,6 +280,8 @@ class LinearBlock:
         mu_shift : scalar
             Added to the prior mean of ln D (size prior of the other diameter kind).
         """
+        if self.method == "dense":
+            return self._solve_dense(xp, ystar, sig2, mu_shift, want_A)
         if segsum is None:
             segsum = lambda v: np.bincount(self.gidx, weights=v, minlength=self.ng)  # noqa: E731
         Ga = xp.asarray(self.Ga)
@@ -298,15 +314,57 @@ class LinearBlock:
                                 xp.concatenate([Aad.T, xp.diag(w + P_d)], 1)], 0)
         return gamma, A, nll, corr, r
 
+    def _solve_dense(self, xp, ystar, sig2, mu_shift, want_A):
+        mu0 = xp.asarray(self.mu0) + mu_shift * xp.asarray(np.r_[1.0, np.zeros(self.m - 1)])
+        gamma, A, nll, corr, r = gls(xp, xp.asarray(self.X), ystar, sig2, mu0, xp.asarray(self.prec0))
+        return gamma, (A if want_A else None), nll, corr, r
 
-def offsets_and_slope(xp, y, W, alpha, segsum):
+
+def offsets_and_slope(xp, y, W, alpha, segsum, gidx=None):
     """Weighted least squares of free group offsets and one common phase slope (relative mode).
 
     Same solution as solving the normal equations of ``X = [one-hot(group), alpha]``, but the
-    offsets are eliminated analytically: with per-group sums ``w_g``, ``s_g = sum W y`` and
-    ``a_g = sum W alpha``, the slope is ``(sum W alpha y - sum a_g s_g / w_g) /
-    (sum W alpha^2 - sum a_g^2 / w_g)`` and ``o_g = (s_g - a_g slope) / w_g``. O(N + n_groups)
-    instead of O(N m^2 + m^3).
+    offsets are eliminated analytically. With per-group weights ``w_g = sum W`` and weighted means
+    ``abar_g``, ``ybar_g`` of alpha and y, the slope is the within-group regression
+
+        slope = sum W (alpha - abar_g)(y - ybar_g) / sum W (alpha - abar_g)^2,
+
+    and ``o_g = ybar_g - abar_g slope``. The sums are formed from centred values (two passes), which
+    avoids the cancellation of the one-pass form ``sum W alpha^2 - sum a_g^2 / w_g`` when alpha
+    hardly varies within the groups. O(N + n_groups) instead of O(N m^2 + m^3).
+
+    Parameters
+    ----------
+    segsum : callable
+        ``segsum(values) -> per-group sums``.
+    gidx : array, optional
+        Group index of every point, used for the centring; without it the one-pass form is used.
+
+    Returns
+    -------
+    beta : array
+        Offsets per group, then the slope.
+    logdet : scalar
+        ``ln det(X^T W X) = sum ln w_g + ln sum W (alpha - abar_g)^2``.
+    """
+    w = segsum(W)
+    abar = segsum(W * alpha) / w
+    ybar = segsum(W * y) / w
+    if gidx is None:
+        den = xp.sum(W * alpha * alpha) - xp.sum(w * abar * abar)
+        num = xp.sum(W * alpha * y) - xp.sum(w * abar * ybar)
+    else:
+        da = alpha - abar[gidx]
+        dy = y - ybar[gidx]
+        den = xp.sum(W * da * da)
+        num = xp.sum(W * da * dy)
+    slope = num / den
+    off = ybar - abar * slope
+    return xp.concatenate([off, xp.reshape(slope, (1,))]), xp.sum(xp.log(w)) + xp.log(den)
+
+
+def offsets_and_slope_dense(xp, X, y, W):
+    """Dense reference of `offsets_and_slope`: normal equations of ``X = [one-hot(group), alpha]``.
 
     Returns
     -------
@@ -315,13 +373,28 @@ def offsets_and_slope(xp, y, W, alpha, segsum):
     logdet : scalar
         ``ln det(X^T W X)``.
     """
-    w = segsum(W)
-    sv = segsum(W * y)
-    av = segsum(W * alpha)
-    den = xp.sum(W * alpha * alpha) - xp.sum(av * av / w)
-    slope = (xp.sum(W * alpha * y) - xp.sum(av * sv / w)) / den
-    off = (sv - av * slope) / w
-    return xp.concatenate([off, xp.reshape(slope, (1,))]), xp.sum(xp.log(w)) + xp.log(den)
+    XtW = X.T * W
+    A = XtW @ X
+    return xp.linalg.solve(A, XtW @ y), xp.linalg.slogdet(A)[1]
+
+
+LINEAR_SOLVERS = ("grouped", "dense")
+
+
+def check_solver(method):
+    """Validate a linear-solver name (None: ``'grouped'``)."""
+    method = "grouped" if method is None else str(method)
+    if method not in LINEAR_SOLVERS:
+        raise ValueError(f"linear solver must be one of {LINEAR_SOLVERS}, not {method!r}")
+    return method
+
+
+def add_solver_argument(p):
+    """``--linear-solver`` of the inversion scripts."""
+    p.add_argument("--linear-solver", choices=LINEAR_SOLVERS, default="grouped",
+                   help="marginalisation of the offsets, colours, size and albedo: 'grouped' eliminates the "
+                        "per-group offsets from group sums (fast, default); 'dense' solves the full normal "
+                        "equations (reference; slow with hundreds of station/band groups).")
 
 
 def size_mean_shift(spec_kind, model_kind, ln_k):

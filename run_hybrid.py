@@ -97,6 +97,8 @@ def parse():
     cohesion.add_cli_arguments(p)
     from lcinv import physpriors as _pp
     _pp.add_cli_arguments(p)
+    from lcinv import absphot as _ap
+    _ap.add_solver_argument(p)
     jaxenv.add_cli_arguments(p)
     a = p.parse_args()
     if a.absolute:
@@ -185,7 +187,7 @@ def main():
         return LocalModel(D, F, m["center"], P0, sP, frame=a.frame, smear_nodes=a.smear_nodes,
                           c_lambert=a.c_lambert, fit_cl=a.fit_cl,
                           ln_cl_prior=(np.log(a.cl_prior[0]), a.cl_prior[1]), cohesion=coh_spec,
-                          absolute=spec)
+                          absolute=spec, linear_solver=a.linear_solver)
 
     coh_spec = cohesion.spec_from_args(a)
     rspec = cohesion.report_spec(a)

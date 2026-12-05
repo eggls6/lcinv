@@ -29,7 +29,7 @@ To import `lcinv` from anywhere, also install the package itself in editable mod
 Check the installation:
 
 ```bash
-python -c "import lcinv; print(lcinv.__version__)"     # 0.3.2
+python -c "import lcinv; print(lcinv.__version__)"     # 0.3.3
 python run_inversion.py --help | head -5
 python -m pytest tests -q                              # the test suite, about 2 minutes
 ```

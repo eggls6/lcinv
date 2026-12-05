@@ -49,9 +49,35 @@ m_i = H_V + C_b + \delta_g - 2.5\log_{10}\Phi(\alpha_i; G_1, G_2) - 2.5\log_{10}
   are volume-equivalent.
 
 The linear parameters \(\gamma = (\ln D, \ln p_V, C_b, \delta_g)\) have Gaussian priors and are
-marginalised analytically (`lcinv.absphot.LinearBlock`, which eliminates the per-group offsets
-first, so hundreds of station/band groups cost little), the way the free offsets were profiled before.
-The relative model is the special case in which every \(\delta_g\) is free.
+marginalised analytically at every likelihood evaluation. The relative model is the special case in
+which every \(\delta_g\) is free.
+
+### How the linear parameters are marginalised
+
+All MPC photometry of a numbered asteroid has hundreds of station/band groups, each with its own
+calibration offset, so the linear block is large. lcinv uses two facts: each offset acts on one
+group only, and all points of a group share one design row. The offsets can then be eliminated
+exactly from the per-group sums \(w_g = \sum_{i\in g} \sigma_i^{-2}\) and
+\(s_g = \sum_{i\in g} \sigma_i^{-2} y_i\), leaving a system as small as the number of physical
+parameters (`lcinv.absphot.LinearBlock`). For size, albedo and colours, every group then acts as a
+single measurement of its mean residual magnitude, with its statistical error and its calibration
+error added in quadrature:
+
+\[
+\sigma_{g}^2 = \frac{1}{w_g} + \sigma_{\mathrm{cal},g}^2 .
+\]
+
+Consequences:
+
+* A group with many points cannot fix \(H_V\) better than its calibration error. A thousand ZTF
+  points in one band are worth \(\pm 0.04\) mag on the absolute level.
+* A group with a free offset (a relative lightcurve) contributes nothing to \(H_V\), \(D\) or
+  \(p_V\), but still constrains the shape, spin and \(G_1, G_2\).
+
+The result is identical to the dense generalised least-squares solution, which is still available
+as `--linear-solver dense` ([Performance](performance.md#linear-solver)). The derivation, the
+relative-mode counterpart and the benchmarks are in the
+[third methods note](../papers.md#absolute-photometry-and-the-linear-solvers).
 
 !!! note "What the photometry can and cannot tell"
     Reflected light fixes \(H_V\): the combination \(2\ln D + \ln p_V\). Shape, spin and geometry

@@ -37,6 +37,7 @@ python run_hybrid.py [-h] [--designation DESIGNATION] [--location LOCATION]
                      [--fink {ztf,lsst,off}] [--fink-pole-prior]
                      [--calib-sigma CALIB_SIGMA]
                      [--physpriors-dir PHYSPRIORS_DIR] [--offline]
+                     [--linear-solver {grouped,dense}]
                      [--device {auto,cpu,gpu}]
                      [--gpu-mem-fraction GPU_MEM_FRACTION] [--gpu-preallocate]
                      lc [lc ...]
@@ -92,6 +93,7 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 | `--shadow-draws`&nbsp;<code>SHADOW_DRAWS</code> | `4` | posterior draws for the self-shadowing check |
 | `--shadow-epochs`&nbsp;<code>SHADOW_EPOCHS</code> | `30` | epochs per draw for the self-shadowing check |
 | `--sensitivity` | off | MAP+Laplace for nu in {1.5, 3} |
+| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of the offsets, colours, size and albedo: 'grouped' eliminates the per-group offsets from group sums (fast, default); 'dense' solves the full normal equations (reference; slow with hundreds of station/band groups) One of `grouped`, `dense`. |
 
 ## Exposure smearing
 
@@ -151,4 +153,4 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 | `--gpu-mem-fraction`&nbsp;<code>GPU_MEM_FRACTION</code> | – | cap the GPU memory fraction per process (sets XLA_PYTHON_CLIENT_MEM_FRACTION) |
 | `--gpu-preallocate` | off | re-enable JAX's default GPU preallocation (off by default) |
 
-<small>65 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>66 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

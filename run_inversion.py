@@ -138,6 +138,8 @@ def parse(argv=None):
     _co.add_cli_arguments(p)
     from lcinv import physpriors as _pp
     _pp.add_cli_arguments(p)
+    from lcinv import absphot as _ap
+    _ap.add_solver_argument(p)
     jaxenv.add_cli_arguments(p, worker=True)
     p.add_argument("--resume", action="store_true",
                    help="finish from <outdir>/dynesty.save instead of starting a new run")
@@ -266,7 +268,7 @@ def main():
                         tau0=a.tau0, ab_prior=ab_spec, bc_prior=bc_spec,
                         exptime=D["exptime"], smear_nodes=a.smear_nodes, smear_P_h=P0,
                         c_lambert=a.c_lambert, fit_cl=a.fit_cl, cohesion=cohesion.spec_from_args(a),
-                        fit_tau=a.fit_tau, absolute=spec)
+                        fit_tau=a.fit_tau, absolute=spec, linear_solver=a.linear_solver)
     if M.cohesion:
         print(f"cohesion limit: shapes needing more than {a.cohesion_max:g} Pa are penalised "
               f"(D = {a.diameter_km:g} km, rho = {a.density:g} kg/m^3, friction angle {a.friction_angle:g} deg)")

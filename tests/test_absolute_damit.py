@@ -325,6 +325,89 @@ def test_offsets_and_slope_matches_normal_equations():
     X = np.c_[np.eye(nb)[g], alpha]
     A = (X.T * W) @ X
     ref = np.linalg.solve(A, (X.T * W) @ y)
-    beta, logdet = absphot.offsets_and_slope(np, y, W, alpha, lambda v: np.bincount(g, weights=v, minlength=nb))
+    beta, logdet = absphot.offsets_and_slope(np, y, W, alpha, lambda v: np.bincount(g, weights=v, minlength=nb), g)
     assert np.allclose(beta, ref, rtol=1e-10, atol=1e-12)
     assert np.isclose(logdet, np.linalg.slogdet(A)[1], rtol=1e-12)
+
+
+def test_dense_solver_switch_block_and_relative():
+    """``method='dense'`` of LinearBlock and `offsets_and_slope_dense` reproduce the grouped solvers."""
+    geo, bands, stations, D = _spec_D()
+    n = len(geo["t"])
+    rng = np.random.default_rng(11)
+    meta = absphot.group_metadata(D)
+    meta[0]["calib_sd"] = None
+    spec = absphot.AbsSpec(meta, size=dict(mu=0.3, sd=0.2, kind="eff", source="t"))
+    y, s2 = rng.normal(15, 0.3, n), rng.uniform(1e-4, 4e-3, n)
+    g = absphot.LinearBlock(spec, D["band_idx"]).solve(np, y, s2, mu_shift=0.1, want_A=True)
+    d = absphot.LinearBlock(spec, D["band_idx"], "dense").solve(np, y, s2, mu_shift=0.1, want_A=True)
+    for u, v in zip(g, d):
+        assert np.allclose(u, v, rtol=1e-9, atol=1e-9)
+    assert absphot.LinearBlock(spec, D["band_idx"], "dense").solve(np, y, s2)[1] is None
+    nb = int(D["band_idx"].max()) + 1
+    X = np.c_[np.eye(nb)[D["band_idx"]], geo["alpha"]]
+    W = 1.0 / s2
+    b1, l1 = absphot.offsets_and_slope(np, y, W, geo["alpha"],
+                                       lambda v: np.bincount(D["band_idx"], weights=v, minlength=nb),
+                                       D["band_idx"])
+    b2, l2 = absphot.offsets_and_slope_dense(np, X, y, W)
+    assert np.allclose(b1, b2, rtol=1e-10, atol=1e-10) and np.isclose(l1, l2, rtol=1e-12)
+    with pytest.raises(ValueError):
+        absphot.check_solver("cholesky")
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_convex_likelihood_same_with_dense_solver(absolute):
+    import jax
+    import jax.numpy as jnp
+    from lcinv.convex import ConvexInversion
+    geo, bands, stations, D0 = _spec_D()
+    n = len(geo["t"])
+    rng = np.random.default_rng(12)
+    mag = 15 + 0.1 * np.sin(2 * np.pi * geo["t"] * 24 / 5.3 * 2) + 0.03 * geo["alpha"] + rng.normal(0, 0.01, n)
+    spec = (absphot.AbsSpec(absphot.group_metadata(D0), size=dict(mu=np.log(3.0), sd=0.1, kind="eff", source="t"))
+            if absolute else None)
+    rng2 = np.random.default_rng(14)
+    out = []
+    for solver in ("grouped", "dense"):
+        M = ConvexInversion(geo["t"], mag, D0["err"], D0["band_idx"], geo["alpha"], geo["e_sun"], geo["e_obs"],
+                            lmax=3, nfacets=200, absolute=spec, linear_solver=solver)
+        assert M.init_kwargs["linear_solver"] == solver
+        if solver == "grouped":
+            z = jnp.asarray(rng2.normal(0, 0.2, M.nz))
+            S = M.scattering_matrix(40.0, 35.0, 5.3, 0.0)
+            sig2 = M.err2 + 0.01 ** 2
+        f = lambda c, M=M: M.objective(c, S, sig2, 5.3)  # noqa: E731
+        out.append((float(f(z)), np.asarray(jax.grad(f)(z)), np.asarray(M.model_mag(S, z, sig2)[1])))
+    # same objective, gradient and linear parameters at a fixed inner vector (a full likelihood
+    # call can differ more: the inner L-BFGS trajectory amplifies rounding differences)
+    assert abs(out[0][0] - out[1][0]) < 1e-8 * max(1.0, abs(out[0][0]))
+    assert np.allclose(out[0][1], out[1][1], rtol=1e-7, atol=1e-7)
+    assert np.allclose(out[0][2], out[1][2], atol=1e-8)
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_hybrid_density_same_with_dense_solver(absolute):
+    import jax.numpy as jnp
+    from lcinv.hybrid.quadrature import make_grid
+    from lcinv.hybrid.shape import RadiusField
+    from lcinv.hybrid.model import LocalModel, lonlat_to_vec
+    geo, bands, stations, D0 = _spec_D()
+    n = len(geo["t"])
+    rng = np.random.default_rng(13)
+    D1 = dict(D0, mag=15 + 0.02 * geo["alpha"] + rng.normal(0, 0.01, n))
+    spec = (absphot.AbsSpec(absphot.group_metadata(D0), size=dict(mu=np.log(3.0), sd=0.1, kind="vol", source="t"))
+            if absolute else None)
+    F = RadiusField(make_grid(3, nlat=10, nlon=20))
+    vals = []
+    for solver in ("grouped", "dense"):
+        M = LocalModel(D1, F, lonlat_to_vec(40.0, 35.0), 5.3, 1e-5, absolute=spec, linear_solver=solver)
+        x = np.zeros(M.ndim)
+        x[3], x[4], x[5] = np.log(0.01), np.log(0.15), np.log(3.0)
+        if absolute:
+            x[M.iG:M.iG + 2] = ph.u_from_g(0.25, 0.42)
+        x[M.NSPIN:] = rng.normal(0, 0.3, M.k) if solver == "grouped" else x_shape
+        x_shape = x[M.NSPIN:].copy()
+        vals.append((float(M.logdensity(jnp.asarray(x))), np.asarray(M.grad(jnp.asarray(x)))))
+    assert abs(vals[0][0] - vals[1][0]) < 1e-6 * max(1.0, abs(vals[0][0]))
+    assert np.allclose(vals[0][1], vals[1][1], rtol=1e-5, atol=1e-5)

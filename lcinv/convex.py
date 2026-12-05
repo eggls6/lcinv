@@ -213,6 +213,11 @@ class ConvexInversion:
         Cohesion-limit penalty (`lcinv.cohesion.spec_from_args`).
     fit_tau : bool, optional
         Sample ln tau0 as the last spin parameter.
+    absolute : lcinv.absphot.AbsSpec or dict, optional
+        Absolute mode (size, albedo, HG1G2, colours, calibration offsets).
+    linear_solver : {'grouped', 'dense'}, optional
+        Marginalisation of the linear parameters: per-group elimination (default) or the full
+        normal equations (`lcinv.absphot`); identical results up to rounding.
 
     Attributes
     ----------
@@ -248,10 +253,12 @@ class ConvexInversion:
     def __init__(self, t, mag, err, band_idx, alpha, e_sun, e_obs, lmax=4, nfacets=400,
                  c_lambert=0.1, tau0=0.6, closure_weight=2000.0, ab_prior=None, bc_prior=None,
                  n_inner=80, t_ref=None, n_starts=3, n_stage1=40, exptime=None, smear_nodes=None,
-                 smear_P_h=None, fit_cl=False, cohesion=None, fit_tau=False, absolute=None):
+                 smear_P_h=None, fit_cl=False, cohesion=None, fit_tau=False, absolute=None,
+                 linear_solver="grouped"):
         if absolute is not None and not isinstance(absolute, absphot.AbsSpec):
             absolute = absphot.AbsSpec.from_dict(absolute)
         self.abs = absolute
+        self.linear_solver = absphot.check_solver(linear_solver)
         self.init_kwargs = dict(t=np.asarray(t), mag=np.asarray(mag), err=np.asarray(err),
                                 band_idx=np.asarray(band_idx), alpha=np.asarray(alpha),
                                 e_sun=np.asarray(e_sun), e_obs=np.asarray(e_obs), lmax=lmax,
@@ -261,7 +268,8 @@ class ConvexInversion:
                                 n_starts=n_starts, n_stage1=n_stage1, exptime=exptime,
                                 smear_nodes=smear_nodes, smear_P_h=smear_P_h, fit_cl=fit_cl,
                                 cohesion=cohesion, fit_tau=fit_tau,
-                                absolute=None if absolute is None else absolute.to_dict())
+                                absolute=None if absolute is None else absolute.to_dict(),
+                                linear_solver=self.linear_solver)
         self.cohesion = cohesion   # None or dict (lcinv.cohesion.spec_from_args)
         self.fit_cl = bool(fit_cl)
         self.fit_tau = bool(fit_tau)
@@ -336,7 +344,7 @@ class ConvexInversion:
     def _setup_absolute(self, alpha, band_idx):
         spec = self.abs
         self.Xabs = jnp.asarray(spec.design(band_idx))
-        self.lblock = absphot.LinearBlock(spec, band_idx)
+        self.lblock = absphot.LinearBlock(spec, band_idx, self.linear_solver)
         gidx, ng = jnp.asarray(self.lblock.gidx), self.lblock.ng
         self._segsum = lambda v: jax.ops.segment_sum(v, gidx, num_segments=ng)
         mu0, prec0 = spec.prior()
@@ -515,7 +523,10 @@ class ConvexInversion:
         y = self.mag + 2.5 * jnp.log10(L)
         W = 1.0 / sig2
         alpha = self.X[:, -1]
-        beta, _ = absphot.offsets_and_slope(jnp, y, W, alpha, self._segsum_rel)
+        if self.linear_solver == "dense":
+            beta, _ = absphot.offsets_and_slope_dense(jnp, self.X, y, W)
+        else:
+            beta, _ = absphot.offsets_and_slope(jnp, y, W, alpha, self._segsum_rel, self._gidx)
         return -2.5 * jnp.log10(L) + beta[:-1][self._gidx] + beta[-1] * alpha, beta
 
     def nll(self, c, S, sig2, c_l=None):

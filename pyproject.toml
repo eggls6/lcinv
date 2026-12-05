@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lcinv"
-version = "0.3.2"
+version = "0.3.3"
 description = "Bayesian lightcurve inversion of asteroids from survey photometry: nested sampling of spin states with Laplace-marginalised convex shapes, and NUTS sampling of non-convex shapes"
 readme = "README.md"
 requires-python = ">=3.10"

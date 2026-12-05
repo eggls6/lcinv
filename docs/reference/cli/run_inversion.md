@@ -43,6 +43,7 @@ python run_inversion.py [-h] [--designation DESIGNATION] [--location LOCATION]
                         [--g-prior G_PRIOR] [--fink {ztf,lsst,off}]
                         [--fink-pole-prior] [--calib-sigma CALIB_SIGMA]
                         [--physpriors-dir PHYSPRIORS_DIR] [--offline]
+                        [--linear-solver {grouped,dense}]
                         [--device {auto,cpu,gpu}]
                         [--gpu-mem-fraction GPU_MEM_FRACTION]
                         [--gpu-preallocate] [--worker-device {cpu,gpu,auto}]
@@ -122,6 +123,7 @@ Steps
 | `--maxcall`&nbsp;<code>MAXCALL</code> | – | stop after this many likelihood calls (finish later with --resume --extra-calls) |
 | `--seed`&nbsp;<code>SEED</code> | `42` | sampler seed (repeat with another seed to check) |
 | `--npool`&nbsp;<code>NPOOL</code> | `2` | parallel likelihood workers |
+| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of the offsets, colours, size and albedo: 'grouped' eliminates the per-group offsets from group sums (fast, default); 'dense' solves the full normal equations (reference; slow with hundreds of station/band groups) One of `grouped`, `dense`. |
 | `--resume` | off | finish from &lt;outdir&gt;/dynesty.save instead of starting a new run |
 | `--extra-calls`&nbsp;<code>EXTRA_CALLS</code> | `0` | with --resume: continue sampling for this many calls before adding live points |
 | `--n-post`&nbsp;<code>N_POST</code> | `150` | posterior draws for shapes/curves |
@@ -187,4 +189,4 @@ Steps
 | `--worker-device`&nbsp;<code>WORKER_DEVICE</code> | `cpu` | JAX platform of the likelihood pool workers (default cpu; with gpu, all workers share one GPU without preallocation) One of `cpu`, `gpu`, `auto`. |
 | `--worker-threads`&nbsp;<code>WORKER_THREADS</code> | `1` | threads per CPU pool worker (default 1; npool x threads should not exceed the number of physical cores) |
 
-<small>82 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>83 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

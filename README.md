@@ -85,7 +85,7 @@ production settings and their results are in
 | `results/` | finished reference runs of both targets |
 | `tests/` | tests (`python -m pytest tests`) and development diagnostics |
 | `examples/` | example scripts; `examples/docs/` holds those used in the documentation |
-| `paper/`, `paper_hybrid/` | methods notes (LaTeX and PDF) |
+| `paper/`, `paper_hybrid/`, `paper_absolute/` | methods notes (LaTeX and PDF) |
 | `docs/`, `mkdocs.yml`, `tools/` | documentation site (MkDocs Material) |
 
 ## Tests
@@ -110,8 +110,10 @@ python tools/gen_cli_docs.py       # after changing command-line options
 
 ## Methods
 
-The methods are described in two notes shipped with the code,
-[`paper/lcinv_methods.pdf`](paper/lcinv_methods.pdf) (global layer) and
-[`paper_hybrid/hybrid_methods.pdf`](paper_hybrid/hybrid_methods.pdf) (hybrid layer). Please cite
+The methods are described in three notes shipped with the code,
+[`paper/lcinv_methods.pdf`](paper/lcinv_methods.pdf) (global layer),
+[`paper_hybrid/hybrid_methods.pdf`](paper_hybrid/hybrid_methods.pdf) (hybrid layer) and
+[`paper_absolute/absolute_methods.pdf`](paper_absolute/absolute_methods.pdf) (absolute
+photometry, diameters and the fast marginalisation of calibration offsets). Please cite
 them together with the version of lcinv you used. Changes between versions are listed in
 [`CHANGELOG.md`](CHANGELOG.md).

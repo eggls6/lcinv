@@ -1,0 +1,88 @@
+\begin{thebibliography}{13}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Berthier et~al.(2023)Berthier, Carry, Mahlke, and
+  Normand]{berthier2023}
+J.~Berthier, B.~Carry, M.~Mahlke, and J.~Normand.
+\newblock {SsODNet}: {S}olar system {O}pen {D}atabase {N}etwork.
+\newblock \emph{Astronomy and Astrophysics}, 671:\penalty0 A151, 2023.
+\newblock \doi{10.1051/0004-6361/202244878}.
+
+\bibitem[Bradbury et~al.(2018)Bradbury, Frostig, Hawkins, Johnson, Leary,
+  Maclaurin, Necula, Paszke, VanderPlas, Wanderman-Milne, and Zhang]{jax2018}
+J.~Bradbury, R.~Frostig, P.~Hawkins, M.~J. Johnson, C.~Leary, D.~Maclaurin,
+  G.~Necula, A.~Paszke, J.~VanderPlas, S.~Wanderman-Milne, and Q.~Zhang.
+\newblock {JAX}: composable transformations of {P}ython+{N}um{P}y programs.
+\newblock \url{http://github.com/jax-ml/jax}, 2018.
+
+\bibitem[Chan et~al.(1983)Chan, Golub, and LeVeque]{chan1983}
+T.~F. Chan, G.~H. Golub, and R.~J. LeVeque.
+\newblock Algorithms for computing the sample variance: analysis and
+  recommendations.
+\newblock \emph{The American Statistician}, 37:\penalty0 242--247, 1983.
+\newblock \doi{10.1080/00031305.1983.10483115}.
+
+\bibitem[Golub and Van~Loan(2013)]{golub2013}
+G.~H. Golub and C.~F. Van~Loan.
+\newblock \emph{Matrix Computations}.
+\newblock Johns Hopkins University Press, Baltimore, 4th edition, 2013.
+
+\bibitem[Henderson(1975)]{henderson1975}
+C.~R. Henderson.
+\newblock Best linear unbiased estimation and prediction under a selection
+  model.
+\newblock \emph{Biometrics}, 31:\penalty0 423--447, 1975.
+\newblock \doi{10.2307/2529430}.
+
+\bibitem[Higham(2002)]{higham2002}
+N.~J. Higham.
+\newblock \emph{Accuracy and Stability of Numerical Algorithms}.
+\newblock SIAM, Philadelphia, 2nd edition, 2002.
+
+\bibitem[Hoffman and Gelman(2014)]{hoffman2014}
+M.~D. Hoffman and A.~Gelman.
+\newblock The {N}o-{U}-{T}urn sampler: adaptively setting path lengths in
+  {H}amiltonian {M}onte {C}arlo.
+\newblock \emph{Journal of Machine Learning Research}, 15:\penalty0 1593--1623,
+  2014.
+
+\bibitem[Mahlke et~al.(2021)Mahlke, Carry, and Denneau]{mahlke2021}
+M.~Mahlke, B.~Carry, and L.~Denneau.
+\newblock Asteroid phase curves from {ATLAS} dual-band photometry.
+\newblock \emph{Icarus}, 354:\penalty0 114094, 2021.
+\newblock \doi{10.1016/j.icarus.2020.114094}.
+
+\bibitem[Muinonen et~al.(2010)Muinonen, Belskaya, Cellino, Delb{\`o},
+  Levasseur-Regourd, Penttil{\"a}, and Tedesco]{muinonen2010}
+K.~Muinonen, I.~N. Belskaya, A.~Cellino, M.~Delb{\`o}, A.-C. Levasseur-Regourd,
+  A.~Penttil{\"a}, and E.~F. Tedesco.
+\newblock A three-parameter magnitude phase function for asteroids.
+\newblock \emph{Icarus}, 209:\penalty0 542--555, 2010.
+\newblock \doi{10.1016/j.icarus.2010.04.003}.
+
+\bibitem[Rasmussen and Williams(2006)]{rasmussen2006}
+C.~E. Rasmussen and C.~K.~I. Williams.
+\newblock \emph{Gaussian Processes for Machine Learning}.
+\newblock MIT Press, Cambridge, MA, 2006.
+
+\bibitem[Searle et~al.(1992)Searle, Casella, and McCulloch]{searle1992}
+S.~R. Searle, G.~Casella, and C.~E. McCulloch.
+\newblock \emph{Variance Components}.
+\newblock Wiley, New York, 1992.
+
+\bibitem[Wooldridge(2010)]{wooldridge2010}
+J.~M. Wooldridge.
+\newblock \emph{Econometric Analysis of Cross Section and Panel Data}.
+\newblock MIT Press, Cambridge, MA, 2nd edition, 2010.
+
+\bibitem[Zhang(2005)]{zhang2005}
+F.~Zhang, editor.
+\newblock \emph{The {S}chur Complement and Its Applications}, volume~4 of
+  \emph{Numerical Methods and Algorithms}.
+\newblock Springer, New York, 2005.
+
+\end{thebibliography}
