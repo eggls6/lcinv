@@ -29,6 +29,11 @@ done
 | `test_smearing` | exposure smearing in the period search, convex and hybrid models | 16 s | passed |
 | `test_cl` | the fitted Lambert weight \(c_L\) | 32 s | passed |
 | `test_binary` | the contact-binary model against a z-buffer renderer | 32 s | passed |
+| `test_absolute_damit` | H, G1, G2 basis and domain, sphere normalisation, Gaussian marginal of the linear block, recovery of H, G1, G2, colours and offsets in both layers, size priors and Fink checks, DAMIT parsing, conversion, de-duplication, rotation convention | 21 s | passed |
+| `test_run_target` | `run_target.py` and the batch additions, with the downloads mocked | 1 s | passed |
+
+`test_absolute_damit` and `test_run_target` use pytest fixtures: run them with
+`python -m pytest tests/test_absolute_damit.py tests/test_run_target.py`.
 
 Each script exits with an error on the first failed assertion, so `|| echo` reports exactly the
 failing ones. They need no network: all data and geometry are in `data/` and `results/`. The

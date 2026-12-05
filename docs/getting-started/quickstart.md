@@ -133,6 +133,11 @@ python export_obj.py runs/K03Q21N_quick --diameter-km 1.2   # meshes in km
 
 ## Next steps
 
+- One command for any asteroid, with all MPC and DAMIT data, a literature period and a fitted
+  diameter: `python run_target.py 45`; see
+  [One asteroid from all available data](../guide/single-target.md).
+- Absolute magnitudes, diameter and albedo: add `--absolute`; see
+  [Absolute photometry, size and albedo](../guide/absolute.md).
 - Sample shape and spin jointly in each spin state:
   [Hybrid model example](../examples/hybrid-k03q21n.md).
 - Survey photometry from the MPC with exposure smearing:

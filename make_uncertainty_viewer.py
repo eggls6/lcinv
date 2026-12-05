@@ -109,7 +109,7 @@ def main():
     hulls, thetas = [], []
     n = min(a.n, len(ens["c_draw"]))
     for k in range(n):
-        A = w0 * np.exp(Y @ ens["c_draw"][k])
+        A = w0 * np.exp(Y @ ens["c_draw"][k][:Y.shape[1]])
         v, _ = mk.reconstruct(normals, A)
         v = v - v.mean(axis=0)
         hulls.append(ConvexHull(v))

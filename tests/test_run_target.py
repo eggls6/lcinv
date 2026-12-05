@@ -1,0 +1,84 @@
+"""Single-target pipeline (run_target.py) and the batch additions (--damit, --absolute, blind search)."""
+import json
+import os
+import shutil
+import sys
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+
+import batch_shapes as bs  # noqa: E402
+from lcinv import damit, mpc, physpriors  # noqa: E402
+
+
+def _cfg(**kw):
+    return {**bs.DEFAULTS, **kw}
+
+
+def test_build_commands_multi_file_absolute(tmp_path):
+    ddir = tmp_path / "damit"
+    ddir.mkdir()
+    json.dump([{"id": "1", "lambda": 10, "beta": 20, "period": 5.0}], open(ddir / "models.json", "w"))
+    row = pd.Series(dict(num="45", period_h=5.7, period_factor=1.0, _D_km=np.nan, _damit_dir=str(ddir)))
+    steps = bs.build_commands(row, ["a_ades.csv", "b_damit.csv"], str(tmp_path / "t"),
+                              _cfg(absolute=True, hybrid=True, period_factor=1.0))
+    cmds = {label: cmd for label, cmd, _ in steps}
+    inv = cmds["global"]
+    assert inv[2:4] == ["a_ades.csv", "b_damit.csv"] and "--absolute" in inv
+    assert float(inv[inv.index("--pmin") + 1]) < 5.7 < float(inv[inv.index("--pmax") + 1])
+    assert "--absolute" in cmds["hybrid"] and "b_damit.csv" in cmds["hybrid"]
+    assert "--size-from-run" in cmds["obj:global"]
+    assert "damit:global" in cmds and "damit:hybrid" in cmds
+    row2 = row.copy()
+    row2["period_h"] = np.nan
+    inv2 = {l: c for l, c, _ in bs.build_commands(row2, "a.csv", str(tmp_path / "t"), _cfg())}["global"]
+    assert "--pmin" not in inv2 and "--absolute" not in inv2      # blind search, relative
+
+
+def test_literature_period_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(physpriors, "ssodnet_ssocard", lambda *a, **k: {
+        "parameters": {"physical": {"spins": [{"period": {"value": 5.699}, "technique": "ADAM"}]}}})
+    p = physpriors.literature_period("45", damit_models=[{"id": "7", "period": 5.6991}], sources=("damit", "ssodnet"),
+                                     log=lambda *a: None)
+    assert p["P_h"] == 5.6991 and p["source"] == "DAMIT model 7" and len(p["all"]) == 2
+    p = physpriors.literature_period("45", damit_models=[], sources=("damit", "ssodnet"), log=lambda *a: None)
+    assert p["P_h"] == 5.699 and "SsODNet" in p["source"]
+    assert physpriors.literature_period("45", sources=("damit",), log=lambda *a: None) is None
+
+
+def test_run_target_dry_run(tmp_path, monkeypatch, capsys):
+    import run_target
+
+    def fake_ades(desig, path, refresh=False, **kw):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, "data", "566130_ades.csv"), path)
+        return path, 300, 194, True
+
+    def fake_damit(target, outdir="data/damit", ades=None, refresh=False, log=print, **kw):
+        d = os.path.join(outdir, "566130")
+        os.makedirs(d, exist_ok=True)
+        lcs = damit.parse_lightcurves(json.load(open(os.path.join(HERE, "data", "damit_lc_sample.json"))))
+        T = damit.to_lcinv_table(lcs, "566130")
+        T.to_csv(os.path.join(d, "lightcurves_lcinv.csv"), index=False)
+        json.dump([{"id": "101", "lambda": 35.0, "beta": -12.0, "period": 7.81323}], open(os.path.join(d, "models.json"), "w"))
+        return dict(label="test", n_lightcurves=3, lightcurve_kinds={}, n_points_kept=len(T), n_models=1, dedupe=None,
+                    files=dict(lightcurves=os.path.join(d, "lightcurves_lcinv.csv"), models=os.path.join(d, "models.json")))
+
+    monkeypatch.setattr(mpc, "fetch_ades", fake_ades)
+    monkeypatch.setattr(damit, "fetch_all", fake_damit)
+    monkeypatch.setattr(physpriors, "ssodnet_ssocard", lambda *a, **k: {})
+    monkeypatch.setattr(bs, "size_for", lambda row, cfg: {})
+    out = str(tmp_path / "res")
+    rc = run_target.main(["566130", "--outroot", out, "--data-dir", str(tmp_path / "data"), "--hybrid", "--dry-run"])
+    txt = capsys.readouterr().out
+    assert rc == 0
+    assert "period: 7.81323 h (DAMIT model 101)" in txt
+    inv = next(l for l in txt.splitlines() if "run_inversion.py" in l)
+    assert "566130_ades.csv" in inv and "lightcurves_lcinv.csv" in inv and "--absolute" in inv and "--pmin" in inv
+    assert any("compare_damit.py" in l for l in txt.splitlines())
+    info = json.load(open(os.path.join(out, "566130", "target.json")))
+    assert info["period"]["source"] == "DAMIT model 101" and info["ades"]["n_phot"] == 194

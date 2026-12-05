@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.1
+
+### Added
+
+- **`run_target.py`**: the whole pipeline for one asteroid by designation. It downloads all MPC
+  ADES observations and the DAMIT lightcurves and models (de-duplicated). The period window
+  is centred on a literature period (DAMIT, then SsODNet, then SBDB/LCDB), or the full search is
+  used. Absolute photometry is on by default, and DAMIT models are compared at the end.
+- `batch_shapes.py`: `--damit`, `--absolute` (OBJ files scaled to the fitted diameter, results
+  in `batch_summary.csv`), `--blind-search` (rows without `period_h`).
+- `export_obj.py --size-from-run`: scale to the fitted diameter of an absolute run.
+- `lcinv.physpriors.literature_period`: rotation period from DAMIT, SsODNet or the SBDB.
+- Guide page "One asteroid from all available data"; CLI reference for `run_target.py`.
+
+### Fixed
+
+- `export_obj.py` and `make_uncertainty_viewer.py` failed on `--absolute` runs: they now ignore
+  the latent G1, G2 appended to the shape coefficients.
+
 ## 0.3.0
 
 ### Added

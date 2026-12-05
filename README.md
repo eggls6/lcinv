@@ -13,6 +13,8 @@ rotation period and shape, with uncertainties.
 - **Absolute photometry** (`--absolute`): H, G1, G2 phase function, colours and calibration
   offsets are fitted with the shape. Diameter and albedo come from thermal-infrared or direct size
   priors (SsODNet), with taxonomy and Fink priors.
+- **One command per asteroid**: `python run_target.py 45` collects MPC and DAMIT photometry, a
+  literature period and size priors, and runs the whole pipeline.
 - **DAMIT** lightcurves and models are downloaded and converted (`damit_fetch.py`), fitted
   together with survey data, and compared with lcinv results (`compare_damit.py`).
 
@@ -59,7 +61,7 @@ output; production settings and their results are in
 |---|---|
 | `lcinv/` | the Python package (`lcinv.hybrid` is the local layer) |
 | `run_inversion.py`, `run_hybrid.py`, `run_binary.py` | the three models |
-| `batch_shapes.py`, `compare_models.py`, `complexity_scan.py`, `check_convergence.py`, `export_obj.py`, `make_viewer.py`, ... | batch runs, model comparison, diagnostics and products; every script has `--help` |
+| `run_target.py`, `batch_shapes.py`, `compare_models.py`, `complexity_scan.py`, `check_convergence.py`, `export_obj.py`, `make_viewer.py`, ... | batch runs, model comparison, diagnostics and products; every script has `--help` |
 | `data/` | bundled photometry (K03Q21N, 566130) with cached Horizons tables |
 | `results/` | finished reference runs of both targets |
 | `tests/` | tests (`python -m pytest tests`) and development diagnostics |

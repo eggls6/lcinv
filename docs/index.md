@@ -12,8 +12,8 @@ hide:
 
 <p class="lc-hero__lede">lcinv inverts asteroid lightcurves into pole, rotation period and shape. A global
 nested-sampling layer finds every spin solution and its evidence; a local NUTS layer then samples
-shape and spin jointly within each solution. It reads Rubin-style lightcurves and MPC ADES files
-directly.</p>
+shape and spin jointly within each solution. It reads Rubin-style lightcurves, MPC ADES files and
+DAMIT lightcurves directly, and can fit absolute magnitudes for the diameter and albedo.</p>
 
 <figure class="lc-hero__figure no-lightbox" markdown>
 --8<-- "assets/hero_lightcurve.svg"
@@ -90,9 +90,12 @@ Star-shaped radius field with an inertia prior, sampled with spin by NUTS in eac
 
 <ul class="lc-links" markdown>
 <li markdown="block">[Quickstart](getting-started/quickstart.md)<span>Install, run a global inversion on the bundled Rubin lightcurve, read the results.</span></li>
+<li markdown="block">[One asteroid in one command](guide/single-target.md)<span><code>run_target.py 45</code>: MPC and DAMIT data, literature period, size priors, the whole pipeline.</span></li>
+<li markdown="block">[Absolute photometry](guide/absolute.md)<span>H, G1, G2, diameter and albedo with the shape, using thermal-infrared and direct size measurements as priors.</span></li>
 <li markdown="block">[How lcinv works](getting-started/concepts.md)<span>The two layers, the phase gauge, the Laplace step and what each output means.</span></li>
 <li markdown="block">[Vetted examples](examples/index.md)<span>Nine worked examples, each run on the bundled data with the commands shown.</span></li>
 <li markdown="block">[Command-line reference](reference/cli/index.md)<span>Every option of every script, with defaults, generated from the code.</span></li>
 <li markdown="block">[Python API](reference/api/index.md)<span>The modules behind the scripts, for notebooks and custom pipelines.</span></li>
 <li markdown="block">[Validation](validation.md)<span>Synthetic recoveries, geometry checks and the test suite.</span></li>
+<li markdown="block">[Changelog](changelog.md)<span>What changed in each version.</span></li>
 </ul>

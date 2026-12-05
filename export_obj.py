@@ -134,12 +134,12 @@ def export_global(outdir, a, scale, unit):
         v = np.array([l.split()[1:4] for l in open(ml_file) if l.startswith("v ")], float)
         f = np.array([l.split()[1:4] for l in open(ml_file) if l.startswith("f ")], int) - 1
     else:
-        v, f = body(w0 * np.exp(Y @ ens["c_hat"][i_ml]))
+        v, f = body(w0 * np.exp(Y @ ens["c_hat"][i_ml][:Y.shape[1]]))
         th = ens["theta"][i_ml]
     write(os.path.join(dest, "shape_maxlike.obj"), v, f,
           [f"{target}: maximum-likelihood convex shape", spin(th)], a.frame, scale, unit)
 
-    A = np.mean([w0 * np.exp(Y @ c) for c in ens["c_draw"]], 0)
+    A = np.mean([w0 * np.exp(Y @ c[:Y.shape[1]]) for c in ens["c_draw"]], 0)
     v, f = body(A)
     write(os.path.join(dest, "shape_mean.obj"), v, f,
           [f"{target}: Minkowski mean of {len(ens['c_draw'])} posterior draws (mean facet areas)",
@@ -148,7 +148,7 @@ def export_global(outdir, a, scale, unit):
 
     n = min(a.n, len(ens["c_draw"]))
     for k in range(n):
-        v, f = body(w0 * np.exp(Y @ ens["c_draw"][k]))
+        v, f = body(w0 * np.exp(Y @ ens["c_draw"][k][:Y.shape[1]]))
         write(os.path.join(dest, f"draw_{k:03d}.obj"), v, f,
               [f"{target}: posterior draw {k}", spin(ens["theta"][k])], a.frame, scale, unit)
     print(f"wrote shape_maxlike, shape_mean and {n} draws -> {dest}")
@@ -208,7 +208,19 @@ def main():
     p.add_argument("--albedo", type=float, default=0.15, help="geometric albedo for --H / --size-from-H")
     p.add_argument("--size-from-H", action="store_true",
                    help="look H up in the JPL Small-Body Database and scale to the CNEOS size estimate")
+    p.add_argument("--size-from-run", action="store_true",
+                   help="scale to the fitted volume-equivalent diameter of an --absolute run (posterior "
+                        "median); falls back to --size-from-H / --H / --diameter-km if the run has none")
     a = p.parse_args()
+    if a.size_from_run:
+        for fn in ("summary.json", "summary_hybrid.json"):
+            fp = os.path.join(a.outdir, fn)
+            ab = (json.load(open(fp)).get("absolute") or {}) if os.path.exists(fp) else {}
+            if ab.get("D_vol_km"):
+                a.diameter_km = float(ab["D_vol_km"][1])
+                print(f"size: fitted D_vol = {a.diameter_km:.4g} km [{ab['D_vol_km'][0]:.4g}, {ab['D_vol_km'][2]:.4g}] "
+                      f"(absolute photometry)")
+                break
     if not a.diameter_km and (a.H is not None or a.size_from_H):
         from lcinv import size
         desig = None

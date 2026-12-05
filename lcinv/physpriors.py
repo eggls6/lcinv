@@ -513,6 +513,53 @@ def resolve(a, D, designation=None, log=print):
     return spec
 
 
+def literature_period(designation, damit_models=None, cache_dir="data/physpriors", sbdb_dir="data/sbdb",
+                      sources=("damit", "ssodnet", "sbdb"), log=print):
+    """Rotation period [h] of a target from the literature, used to centre the period search.
+
+    Sources, in order: DAMIT models (sidereal), the SsODNet ssoCard spin solutions (sidereal), the
+    JPL SBDB ``rot_per`` (from the LCDB; synodic, occasionally half or double the true period).
+
+    Parameters
+    ----------
+    damit_models : list of dict, optional
+        ``models.json`` of `lcinv.damit.fetch_all`.
+
+    Returns
+    -------
+    dict or None
+        ``P_h``, ``source`` and ``all`` (every value found), or None.
+    """
+    found = []
+    if "damit" in sources:
+        for m in damit_models or []:
+            if m.get("period"):
+                found.append(dict(P_h=float(m["period"]), source=f"DAMIT model {m.get('id')}"))
+    if "ssodnet" in sources:
+        try:
+            card = ssodnet_ssocard(designation, cache_dir=cache_dir)
+            for sp in (card or {}).get("parameters", {}).get("physical", {}).get("spins", []) or []:
+                v = (sp.get("period") or {}).get("value")
+                if v:
+                    found.append(dict(P_h=float(v), source=f"SsODNet spin ({sp.get('technique', '?')})"))
+        except Exception as e:  # noqa: BLE001
+            log(f"[period] SsODNet unavailable: {str(e)[:120]}")
+    if "sbdb" in sources:
+        try:
+            from lcinv import size
+            size.query_H(designation, cache_dir=sbdb_dir)
+            from lcinv.mpc import mpc_designation
+            j = json.load(open(os.path.join(sbdb_dir, mpc_designation(designation).replace(" ", "_") + ".json")))
+            for p in j.get("phys_par", []) or []:
+                if p.get("name") == "rot_per" and p.get("value") not in (None, ""):
+                    found.append(dict(P_h=float(p["value"]), source="JPL SBDB rot_per (LCDB)"))
+        except Exception as e:  # noqa: BLE001
+            log(f"[period] SBDB unavailable: {str(e)[:120]}")
+    if not found:
+        return None
+    return dict(found[0], all=found)
+
+
 def exclude_thermal(a):
     """Add the thermal-infrared stations (NEOWISE C51) to ``--exclude-stations`` for absolute
     runs: their magnitudes are not reflected light. Modifies and returns `a`."""

@@ -7,7 +7,8 @@ python batch_shapes.py [-h] [--outroot OUTROOT] [--data-pattern DATA_PATTERN]
                        [--data-column DATA_COLUMN]
                        [--period-factor PERIOD_FACTOR] [--window WINDOW]
                        [--download] [--download-dir DOWNLOAD_DIR]
-                       [--refresh-data] [--ades-version {2017,2022}]
+                       [--refresh-data] [--ades-version {2017,2022}] [--damit]
+                       [--damit-dir DAMIT_DIR] [--absolute] [--blind-search]
                        [--hybrid] [--binary] [--binary-args BINARY_ARGS]
                        [--size-source {H,table}] [--albedo ALBEDO]
                        [--albedo-from-table] [--no-sbdb] [--sbdb-dir SBDB_DIR]
@@ -69,6 +70,15 @@ Batch shape modelling for a table of targets (pandas DataFrame).
 | `--refresh-data` | off | download again even if a downloaded file exists (new observations) |
 | `--ades-version`&nbsp;<code>ADES_VERSION</code> | `2022` | ADES version requested from the MPC One of `2017`, `2022`. |
 
+## More data and absolute photometry
+
+| Option | Default | Description |
+|---|---|---|
+| `--damit` | off | also download DAMIT lightcurves (de-duplicated against the ADES file), fit them with it and compare the result with the DAMIT models |
+| `--damit-dir`&nbsp;<code>DAMIT_DIR</code> | `data/damit` | DAMIT download folder |
+| `--absolute` | off | absolute photometry: fit H, G1, G2, diameter and albedo (size priors from SsODNet); OBJ files are scaled to the fitted diameter |
+| `--blind-search` | off | targets without period_h get the full period search instead of failing |
+
 ## Size (scales OBJ files, used for cohesion)
 
 | Option | Default | Description |
@@ -93,4 +103,4 @@ Batch shape modelling for a table of targets (pandas DataFrame).
 Arguments after the options are not allowed; pass script options via --common-args / --inversion-args / --hybrid-args (quoted).
 ```
 
-<small>37 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>41 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

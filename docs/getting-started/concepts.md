@@ -38,6 +38,12 @@ term absorbs the phase function. These are linear parameters: the global layer p
 weighted least squares inside every likelihood call; the local layer marginalises them
 analytically.
 
+With `--absolute` the offsets are no longer free. They become \(H_V\) (from the diameter and
+albedo), the colour of each band and a calibration offset per group, all with Gaussian priors and
+still marginalised analytically. The linear phase term is replaced by the H, G1, G2 phase function,
+and the shape term is normalised by a sphere with the same scattering law. See
+[Absolute photometry, size and albedo](../guide/absolute.md).
+
 Survey photometry has errors beyond the quoted ones (calibration, star contamination,
 model imperfection). Both layers fit a **jitter** \(\sigma_\mathrm{jit}\), white noise added in
 quadrature to the quoted errors, with a log-uniform prior from 1 to 100 mmag.

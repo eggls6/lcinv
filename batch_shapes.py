@@ -5,6 +5,8 @@ For every row the pipeline runs, in its own folder <outroot>/<num>/:
 
     1. run_inversion.py     global convex inversion (period search in a window around the
                             table period, nested sampling)          -> global/
+       (with --damit, DAMIT lightcurves are downloaded, de-duplicated against the ADES file
+       and fitted together with it; with --absolute, H, G1, G2, diameter and albedo are fitted)
     2. run_binary.py        contact-binary model + evidence vs convex (optional, --binary) -> binary/
        run_hybrid.py        hybrid star-shaped model (optional, --hybrid)   -> hybrid/
     3. check_convergence.py convergence report                        -> convergence.txt
@@ -12,6 +14,7 @@ For every row the pipeline runs, in its own folder <outroot>/<num>/:
     5. make_viewer.py       transparent-overlay 3D viewers (and hybrid radius viewers)
     6. complexity_scan.py   evidence vs shape complexity (optional, --complexity)
     7. compare_models.py    model comparison table + recommendation -> model_comparison.md
+    8. compare_damit.py     comparison with the DAMIT models (with --damit, if DAMIT has models)
 
 and finally writes <outroot>/batch_summary.csv with one row per target (input columns +
 fitted period, pole, jitter, ln Z, convergence verdict, status, paths).
@@ -30,7 +33,8 @@ The table can be CSV, Parquet, Feather, pickle or Excel. From Python / a noteboo
 Columns used
 ------------
     num            target name, e.g. 2013_DV23 or 722574 (required; '_' -> ' ' for Horizons)
-    period_h       period from the period search [h] (required)
+    period_h       period from the period search [h] (required; empty or NaN with --blind-search:
+                   full period search between --pmin and --pmax of run_inversion.py)
     H / H_V        absolute magnitude for the size estimate (else looked up in JPL SBDB);
                    D = 10^(3.1236 - 0.5 log10 p - 0.2 H) km (CNEOS), p = --albedo (0.15)
     diameter_km    used instead with --size-source table, or when no H is available
@@ -196,15 +200,19 @@ def row_factor(row, cfg):
 def build_commands(row, data, tdir, cfg):
     """Shell commands of the pipeline for one target (list of (label, cmd, required))."""
     desig = horizons_name(row["num"])
-    P = float(row["period_h"]) * row_factor(row, cfg)
-    w = cfg["window"]
+    files = list(data) if isinstance(data, (list, tuple)) else [data]
     gdir, hdir = os.path.join(tdir, "global"), os.path.join(tdir, "hybrid")
     common = shlex.split(cfg["common_args"] or "")
+    if cfg.get("absolute"):
+        common = ["--absolute", *common]
     dev = ["--device", cfg["device"]]
 
-    inv = [PY, os.path.join(HERE, "run_inversion.py"), data, "--designation", desig,
-           "--outdir", gdir, "--pmin", f"{P * (1 - w):.8g}", "--pmax", f"{P * (1 + w):.8g}",
-           "--npool", str(cfg["npool"]), *dev, *common]
+    inv = [PY, os.path.join(HERE, "run_inversion.py"), *files, "--designation", desig,
+           "--outdir", gdir, "--npool", str(cfg["npool"]), *dev, *common]
+    if has_period(row):
+        P = float(row["period_h"]) * row_factor(row, cfg)
+        w = cfg["window"]
+        inv += ["--pmin", f"{P * (1 - w):.8g}", "--pmax", f"{P * (1 + w):.8g}"]
     if cfg["ab_from_table"] and {"a", "b"} <= set(row.index) and np.isfinite(row["a"] / row["b"]):
         inv += ["--ab", f"{max(1.0, row['a'] / row['b']):.4f}"]
     # diameter (required-cohesion report) and the optional cohesion limit
@@ -238,13 +246,15 @@ def build_commands(row, data, tdir, cfg):
         binc += phys
         steps.append(("binary", binc, False))
     if cfg["hybrid"]:
-        hyb = [PY, os.path.join(HERE, "run_hybrid.py"), data, "--designation", desig,
+        hyb = [PY, os.path.join(HERE, "run_hybrid.py"), *files, "--designation", desig,
                "--global-dir", gdir, "--outdir", hdir, *dev, *common, *dk_args, *phys,
                *shlex.split(cfg["hybrid_args"] or "")]
         steps.append(("hybrid", hyb, True))
 
     dkm = row.get("_D_km", np.nan) if cfg["scale_obj"] else np.nan
     scale = ["--diameter-km", f"{float(dkm):.6g}"] if pd.notna(dkm) and float(dkm) > 0 else []
+    if cfg.get("absolute") and cfg["scale_obj"]:
+        scale = ["--size-from-run"] + (["--diameter-km", f"{float(dkm):.6g}"] if scale else [])
     if cfg["binary"]:
         steps.append(("convergence:binary", [PY, os.path.join(HERE, "check_convergence.py"),
                                              os.path.join(tdir, "binary")], False))
@@ -256,7 +266,69 @@ def build_commands(row, data, tdir, cfg):
         dirs = [gdir] + ([os.path.join(tdir, "binary")] if cfg["binary"] else []) + ([hdir] if cfg["hybrid"] else [])
         steps.append(("compare", [PY, os.path.join(HERE, "compare_models.py"), *dirs, "--out",
                                   os.path.join(tdir, "model_comparison")], False))
+    ddir = row.get("_damit_dir")
+    if isinstance(ddir, str) and os.path.exists(os.path.join(ddir, "models.json")) and \
+            json.load(open(os.path.join(ddir, "models.json"))):
+        for name, d in [("global", gdir)] + ([("hybrid", hdir)] if cfg["hybrid"] else []):
+            steps.append((f"damit:{name}", [PY, os.path.join(HERE, "compare_damit.py"), d, "--damit", ddir,
+                                            "--residuals"], False))
     return steps
+
+
+def has_period(row):
+    """True if the row has a usable period_h."""
+    try:
+        return np.isfinite(float(row.get("period_h"))) and float(row.get("period_h")) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def damit_files(row, data, cfg, log):
+    """Download the target's DAMIT data (--damit), de-duplicated against the ADES file.
+
+    Returns
+    -------
+    files : list of str
+        The DAMIT lightcurve table if it has points (else empty).
+    folder : str or None
+        The DAMIT folder (with models.json), None if DAMIT does not have the asteroid.
+    """
+    from lcinv import damit
+    pre = row.get("damit_folder")
+    if isinstance(pre, str) and pre and os.path.exists(os.path.join(pre, "models.json")):
+        lc = os.path.join(pre, "lightcurves_lcinv.csv")       # already downloaded (run_target.py)
+        n = len(pd.read_csv(lc)) if os.path.exists(lc) else 0
+        return ([os.path.abspath(lc)] if n else []), os.path.abspath(pre)
+    if cfg["dry_run"]:
+        print(f"# {row['num']}: would download DAMIT data -> {cfg['damit_dir']}")
+        return [], None
+    ades = data if isinstance(data, str) and _is_ades(data) else None
+    try:
+        summ = damit.fetch_all(horizons_name(row["num"]), outdir=cfg["damit_dir"], ades=ades,
+                               refresh=cfg["refresh_data"], log=lambda m: _logline(log, f"[{row['num']}] {m}"))
+    except LookupError as e:
+        _logline(log, f"[{row['num']}] DAMIT: {e}")
+        return [], None
+    except Exception as e:  # noqa: BLE001 - DAMIT unavailable must not stop the target
+        _logline(log, f"[{row['num']}] DAMIT download failed: {str(e)[:200]}")
+        return [], None
+    folder = os.path.dirname(os.path.abspath(summ["files"]["lightcurves"]))
+    files = [os.path.abspath(summ["files"]["lightcurves"])] if summ["n_points_kept"] else []
+    return files, folder
+
+
+def _is_ades(path):
+    from lcinv import ades
+    try:
+        return ades.is_ades(path)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _logline(log, msg):
+    print(msg, flush=True)
+    with open(log, "a") as fh:
+        fh.write(msg + "\n")
 
 
 def collect(row, tdir, cfg):
@@ -320,6 +392,24 @@ def collect(row, tdir, cfg):
             out.update(required_cohesion_Pa_med=ch["required_cohesion_Pa"][1],
                        required_cohesion_Pa_lo=ch["required_cohesion_Pa"][0],
                        required_cohesion_Pa_hi=ch["required_cohesion_Pa"][2])
+        ab = s.get("absolute") or {}
+        if ab:
+            out.update(H_V_eff=ab["H_V_eff"][1], D_eff_km=ab["D_eff_km"][1], D_eff_lo_km=ab["D_eff_km"][0],
+                       D_eff_hi_km=ab["D_eff_km"][2], D_vol_km=ab["D_vol_km"][1], pV=ab["pV"][1],
+                       pV_lo=ab["pV"][0], pV_hi=ab["pV"][2], G1=ab["G1"][1], G2=ab["G2"][1],
+                       size_prior=(s.get("absolute_priors") or {}).get("size", {}).get("source"))
+    if os.path.exists(hs):
+        ab = (json.load(open(hs)).get("absolute") or {})
+        if ab:
+            out.update(hybrid_D_vol_km=ab["D_vol_km"][1], hybrid_pV=ab["pV"][1], hybrid_H_V=ab["H_V"][1])
+    dj = os.path.join(tdir, "global", "compare_damit.json")
+    if os.path.exists(dj):
+        rows = json.load(open(dj)).get("models") or []
+        if rows:
+            best = min(rows, key=lambda r: min(r["pole"]["median_sep_deg"], r["mirror"]["median_sep_deg"]))
+            out.update(damit_models=len(rows), damit_best_model=best["model_id"],
+                       damit_pole_sep_deg=min(best["pole"]["median_sep_deg"], best["mirror"]["median_sep_deg"]),
+                       damit_dP_h=best.get("dP_h"))
     cs = os.path.join(tdir, "global", "complexity_scan.json")
     if os.path.exists(cs):
         out["complexity_recommendation"] = json.load(open(cs)).get("recommendation", {}).get("text")
@@ -378,23 +468,31 @@ def process(row, cfg):
 
     rec = dict(num=row["num"], outdir=tdir, log=log, started=time.strftime("%Y-%m-%d %H:%M:%S"))
     try:
-        if not np.isfinite(float(row["period_h"])) or float(row["period_h"]) <= 0:
-            raise StepFailed("no valid period_h")
+        if not has_period(row) and not cfg.get("blind_search"):
+            raise StepFailed("no valid period_h (use --blind-search for a full period search)")
         patterns = list(cfg["data_pattern"]) + [os.path.join(cfg["download_dir"], "{name}_ades.csv")]
         data = None if (cfg["download"] and cfg["refresh_data"]) else \
             find_data(row, patterns, cfg["data_column"])
         if data is None and cfg["download"]:
             data = download(row, cfg, log)
+        row = row.copy()
+        if cfg.get("damit"):
+            dfiles, ddir = damit_files(row, data, cfg, log)
+            row["_damit_dir"] = ddir
+            rec["damit_dir"] = ddir
+            rec["n_damit_files"] = len(dfiles)
+            data = ([data] if data else []) + dfiles
+            data = data[0] if len(data) == 1 else (data or None)
         if data is None:
             raise StepFailed("no photometry file found (check --data-pattern / --data-column, "
-                             "or use --download)")
-        rec["data"] = data
-        row = row.copy()
+                             "or use --download / --damit)")
+        rec["data"] = ";".join(data) if isinstance(data, list) else data
         rec.update(size_for(row, cfg))
         row["_D_km"] = rec.get("D_used_km", np.nan)
         steps = build_commands(row, data, tdir, cfg)
         if cfg["dry_run"]:
-            print(f"\n# {row['num']}  (P_rot = {row_factor(row, cfg):g} x {row['period_h']:.6g} h)")
+            print(f"\n# {row['num']}  " + (f"(P_rot = {row_factor(row, cfg):g} x {float(row['period_h']):.6g} h)"
+                                             if has_period(row) else "(full period search)"))
             for label, cmd, _ in steps:
                 print(shlex.join(cmd))
             return dict(rec, status="dry-run")
@@ -445,7 +543,8 @@ DEFAULTS = dict(outroot="results/batch", data_pattern=("data/{num}_ades.csv", "d
                 size_source="H", albedo=0.15, albedo_from_table=False, sbdb=True, sbdb_dir="data/sbdb",
                 binary=False, binary_args="", cohesion_max=None, density=1700.0, complexity=False,
                 complexity_args="--lmax 3 4 6 8 --tau0 0.6 1.2", compare=True,
-                refresh_data=False, ades_version="2022", force=False, dry_run=False, query=None, limit=None, only=None)
+                refresh_data=False, ades_version="2022", force=False, dry_run=False, query=None, limit=None, only=None,
+                damit=False, damit_dir="data/damit", absolute=False, blind_search=False)
 
 
 def run_batch(df, **kw):
@@ -454,9 +553,11 @@ def run_batch(df, **kw):
     cfg = {**DEFAULTS, **kw}
     if isinstance(cfg["data_pattern"], str):
         cfg["data_pattern"] = (cfg["data_pattern"],)
-    for col in ("num", "period_h"):
+    for col in ("num",) + (() if cfg["blind_search"] else ("period_h",)):
         if col not in df.columns:
             raise ValueError(f"input table needs a '{col}' column")
+    if "period_h" not in df.columns:
+        df = df.assign(period_h=np.nan)
     sel = df.copy()
     if cfg["query"]:
         sel = sel.query(cfg["query"])
@@ -531,6 +632,16 @@ def main(argv=None):
                    help="download again even if a downloaded file exists (new observations)")
     g.add_argument("--ades-version", default="2022", choices=["2017", "2022"],
                    help="ADES version requested from the MPC")
+    g = p.add_argument_group("more data and absolute photometry")
+    g.add_argument("--damit", action="store_true",
+                   help="also download DAMIT lightcurves (de-duplicated against the ADES file), fit them "
+                        "with it and compare the result with the DAMIT models")
+    g.add_argument("--damit-dir", default=DEFAULTS["damit_dir"], help="DAMIT download folder")
+    g.add_argument("--absolute", action="store_true",
+                   help="absolute photometry: fit H, G1, G2, diameter and albedo (size priors from SsODNet); "
+                        "OBJ files are scaled to the fitted diameter")
+    g.add_argument("--blind-search", action="store_true",
+                   help="targets without period_h get the full period search instead of failing")
     p.add_argument("--hybrid", action="store_true", help="also run the hybrid model")
     p.add_argument("--binary", action="store_true",
                    help="also fit the contact-binary model (run_binary.py) and compare its evidence")

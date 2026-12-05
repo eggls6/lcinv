@@ -2,7 +2,8 @@
 
 `batch_shapes.py` runs the whole pipeline for every row of a table of targets: global inversion,
 optionally the hybrid and binary models, convergence report, complexity scan, model comparison,
-OBJ export scaled to a size estimate, and 3D viewers.
+OBJ export scaled to a size estimate, and 3D viewers. For a single asteroid by designation,
+[`run_target.py`](single-target.md) collects all available data and runs the same pipeline.
 
 ```bash
 python batch_shapes.py targets.csv --data-pattern "data/{num}_ades.csv" \
@@ -18,7 +19,7 @@ Any pandas-readable table: CSV, Parquet, Feather, pickle or Excel.
 | Column | Required | Meaning |
 |---|---|---|
 | `num` | yes | target, e.g. `2013_DV23` or `722574`; `_` becomes a space for Horizons |
-| `period_h` | yes | period from a period search, in hours |
+| `period_h` | yes (not with `--blind-search`) | period from a period search, in hours; empty with `--blind-search`: full period search |
 | `H`, `H_V` or `Hmag` | no | absolute magnitude for the size estimate (else looked up in the SBDB) |
 | `diameter_km` | no | used with `--size-source table`, or when no H is available |
 | `density` | no | bulk density for the cohesion calculation (else `--density`) |
@@ -50,6 +51,14 @@ Rubin photometry. `--refresh-data` downloads again (after a new data release); c
 ```bash
 python -m lcinv.mpc 2013_DV23 722574 --outdir data/mpc
 ```
+
+## DAMIT data and absolute photometry
+
+`--damit` downloads each target's DAMIT lightcurves and models, de-duplicates them against the ADES
+file, fits them together with it, and adds `compare_damit.py` to the pipeline. `--absolute` fits
+H, G1, G2, the diameter and the albedo, and scales the OBJ files to the fitted diameter.
+`batch_summary.csv` then also has `H_V_eff`, `D_eff_km`, `D_vol_km`, `pV`, `G1`, `G2`,
+`size_prior`, `damit_best_model` and `damit_pole_sep_deg`.
 
 ## Output and resuming
 

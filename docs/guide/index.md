@@ -43,5 +43,6 @@ python make_viewer.py results/K03Q21N
 | Physical plausibility | [Cohesion and size](physics.md) |
 | Is the result trustworthy | [Convergence](convergence.md) |
 | Figures, 3D viewers, meshes | [Outputs, viewers and OBJ export](outputs.md) |
+| One asteroid, all available data | [One asteroid from all available data](single-target.md) |
 | Many targets | [Batch runs and MPC download](batch.md) |
 | Speed and devices | [GPU and performance](performance.md) |

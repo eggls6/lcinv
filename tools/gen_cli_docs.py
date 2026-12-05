@@ -32,6 +32,7 @@ SCRIPTS = [
     ("complexity_scan", "script", "Evidence versus shape resolution (lmax) and prior scale (tau0)"),
     ("export_obj", "script", "Watertight .obj meshes of the posterior shapes"),
     ("make_folded_plots", "script", "Phase-folded lightcurve figures for finished runs"),
+    ("run_target", "script", "Shape model of one asteroid by designation, from all available data"),
     ("damit_fetch", "script", "Download DAMIT lightcurves and models and convert them for lcinv"),
     ("compare_damit", "script", "Compare an lcinv result with the DAMIT models"),
     ("make_hybrid_report", "script", "Rebuild all hybrid figures and viewers without resampling"),

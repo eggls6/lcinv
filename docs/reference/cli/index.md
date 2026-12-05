@@ -13,6 +13,7 @@ Every entry point with all of its options and defaults. The pages are generated 
 | [`complexity_scan.py`](complexity_scan.md) | Evidence versus shape resolution (lmax) and prior scale (tau0) |
 | [`export_obj.py`](export_obj.md) | Watertight .obj meshes of the posterior shapes |
 | [`make_folded_plots.py`](make_folded_plots.md) | Phase-folded lightcurve figures for finished runs |
+| [`run_target.py`](run_target.md) | Shape model of one asteroid by designation, from all available data |
 | [`damit_fetch.py`](damit_fetch.md) | Download DAMIT lightcurves and models and convert them for lcinv |
 | [`compare_damit.py`](compare_damit.md) | Compare an lcinv result with the DAMIT models |
 | [`make_hybrid_report.py`](make_hybrid_report.md) | Rebuild all hybrid figures and viewers without resampling |

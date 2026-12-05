@@ -6,6 +6,7 @@
 python export_obj.py [-h] [--n N] [--frame {body,principal}]
                      [--diameter-km DIAMETER_KM | --scale SCALE] [--seed SEED]
                      [--H H] [--albedo ALBEDO] [--size-from-H]
+                     [--size-from-run]
                      outdir
 ```
 
@@ -58,5 +59,6 @@ Every file is centred on its centre of mass (uniform density) and has outward-fa
 | `--H`&nbsp;<code>H</code> | – | absolute magnitude: scale to the CNEOS size estimate D = 10^(3.1236 - 0.5 log10 p - 0.2 H) km |
 | `--albedo`&nbsp;<code>ALBEDO</code> | `0.15` | geometric albedo for --H / --size-from-H |
 | `--size-from-H` | off | look H up in the JPL Small-Body Database and scale to the CNEOS size estimate |
+| `--size-from-run` | off | scale to the fitted volume-equivalent diameter of an --absolute run (posterior median); falls back to --size-from-H / --H / --diameter-km if the run has none |
 
-<small>9 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>10 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

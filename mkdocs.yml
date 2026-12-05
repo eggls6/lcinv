@@ -9,7 +9,7 @@ edit_uri: edit/main/docs/
 exclude_docs: |
   _snippets/
 
-copyright: lcinv 0.3.0 · documentation built with MkDocs Material
+copyright: lcinv 0.3.1 · documentation built with MkDocs Material
 
 theme:
   name: material
@@ -123,6 +123,7 @@ nav:
       - DAMIT lightcurves and models: guide/damit.md
       - Convergence: guide/convergence.md
       - Outputs, viewers and OBJ export: guide/outputs.md
+      - One asteroid from all data: guide/single-target.md
       - Batch runs and MPC download: guide/batch.md
       - GPU and performance: guide/performance.md
   - Examples:
@@ -142,6 +143,7 @@ nav:
           - run_inversion.py: reference/cli/run_inversion.md
           - run_hybrid.py: reference/cli/run_hybrid.md
           - run_binary.py: reference/cli/run_binary.md
+          - run_target.py: reference/cli/run_target.md
           - batch_shapes.py: reference/cli/batch_shapes.md
           - check_convergence.py: reference/cli/check_convergence.md
           - compare_models.py: reference/cli/compare_models.md
@@ -186,3 +188,4 @@ nav:
       - Output files: reference/outputs.md
   - Validation: validation.md
   - Methods papers: papers.md
+  - Changelog: changelog.md

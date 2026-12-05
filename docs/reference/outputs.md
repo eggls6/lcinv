@@ -78,6 +78,25 @@ reference time).
 `cohesion` (with a diameter): required cohesion percentiles and the settings; see
 [Cohesion and size](../guide/physics.md).
 
+`absolute` (with `--absolute`; null otherwise): see
+[Absolute photometry, size and albedo](../guide/absolute.md).
+
+| Key | Content |
+|---|---|
+| `H_V_eff`, `H_V` | absolute magnitude of the area-equivalent sphere (and of the layer's equivalent sphere) |
+| `D_eff_km`, `D_vol_km` | diameter of the sphere with the same mean projected area, and volume-equivalent diameter |
+| `pV` | geometric albedo |
+| `G1`, `G2` | phase-function parameters |
+| `colours` | \(C_b = m_b - V\) per band |
+| `calibration_offsets` | offset of every group with a calibration prior |
+| `D_eff_over_D_vol`, `max_likelihood_shape_D_eff_over_D_vol` | size ratio of the drawn shapes (ellipsoid approximation), and of the best-fit mesh |
+| `priors` | size, albedo and (G1, G2) priors used |
+
+`absolute_priors`: the complete resolved priors (photometric groups with band, station and
+calibration sd, size, albedo, G1/G2, colours, provenance such as the SsODNet values used and
+rejected and the Fink record). They are also stored in the run arguments, so rebuilds need no
+network.
+
 ### Other files
 
 | File | Content |
@@ -88,6 +107,7 @@ reference time).
 | `shape_viewer.html`, `shape_uncertainty_viewer.html` | 3D viewers (`make_viewer.py`, `make_uncertainty_viewer.py`) |
 | `obj/` | `export_obj.py` meshes |
 | `complexity_scan.json`, `fig_complexity.png` | `complexity_scan.py` |
+| `compare_damit.json`, `compare_damit.md` | `compare_damit.py`: comparison with the DAMIT models |
 | `resolution_check.json` | `reweight_resolution.py` |
 
 ## Binary run: `summary.json`
@@ -103,7 +123,9 @@ The keys of a global run, plus
 ## Hybrid run: `summary_hybrid.json`
 
 Top level: `designation`, `n_points`, `settings`, `grid`, `period_prior`, `sensitivity`,
-`runtime_s`, `data_fingerprint`, and `spin_states`, a list with one record per spin state:
+`runtime_s`, `data_fingerprint`, with `--absolute` also `absolute` (D_vol, D_eff, pV, H_V, G1,
+G2 over all spin states, mixed by weight) and `absolute_priors`, and `spin_states`, a list with
+one record per spin state:
 
 | Key | Content |
 |---|---|
@@ -121,7 +143,26 @@ Top level: `designation`, `n_points`, `settings`, `grid`, `period_prior`, `sensi
 | `loo` | PSIS-LOO, if ArviZ succeeded |
 | `checks` | convexity and self-shadowing |
 | `nuts_seconds`, `fit_quality` | timing and goodness of fit at the MAP |
+| `absolute` | with `--absolute`: `D_vol_km`, `D_eff_km`, `pV`, `H_V`, `G1`, `G2`, `D_eff_over_D_vol` |
 
 Per spin state: `posterior_spin_state_<k>.npz` (draws; read by every script),
 `posterior_spin_state_<k>.nc` (ArviZ, needs h5netcdf), `viewer_spin_state_<k>.html`,
 `shape_viewer_spin_state_<k>.html`, `obj/spin_state_<k>/`.
+
+## Single-target and batch runs
+
+`run_target.py` writes `results/targets/<name>/`, laid out like a batch target folder, plus
+`target.json`: where the data came from (MPC observation counts, DAMIT lightcurves, models and
+de-duplication) and the period used (`P_h`, `source`, and every literature value found).
+
+Every target folder of `batch_shapes.py` and `run_target.py` holds `global/` (and `hybrid/`,
+`binary/` if run), `convergence.txt`, `model_comparison.md`, `pipeline.log` and `status.json`.
+One row per target goes to `batch_summary.csv` in the output root. With `--absolute` it gains
+`H_V_eff`, `D_eff_km` (with `_lo`/`_hi`), `D_vol_km`, `pV` (with `_lo`/`_hi`), `G1`, `G2`,
+`size_prior`, `hybrid_D_vol_km`, `hybrid_pV` and `hybrid_H_V`. With `--damit` it gains
+`damit_dir`, `n_damit_files`, `damit_models`, `damit_best_model`, `damit_pole_sep_deg` (pole or
+mirror, whichever is closer) and `damit_dP_h`.
+
+DAMIT downloads (`damit_fetch.py`, `--damit`) go to `data/damit/<number or designation>/`:
+`lightcurves_lcinv.csv`, `lightcurves_all_lcinv.csv`, `models.json`, `references.json` and
+`damit_summary.json` (see [DAMIT lightcurves and models](../guide/damit.md)).
