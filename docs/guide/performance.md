@@ -32,9 +32,7 @@ lcinv configures JAX before it is imported (`lcinv.jaxenv`):
 Recommended on a GPU workstation:
 
 ```bash
-python run_inversion.py data/X.lc --designation X --device cpu --npool 8 --outdir results/X
-python run_hybrid.py   data/X.lc --designation X --global-dir results/X --device gpu --chains 4 \
-       --outdir results/X_hybrid
+python run_target.py 45 --hybrid --npool 8 --device cpu --hybrid-args="--device gpu --chains 4"
 ```
 
 The first line of every run shows what JAX is using:

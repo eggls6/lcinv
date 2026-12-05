@@ -1,8 +1,15 @@
 # lcinv
 
 Bayesian lightcurve inversion of asteroids from sparse survey photometry: pole, sidereal
-rotation period and shape, with uncertainties.
+rotation period, shape, diameter and albedo, with uncertainties.
 
+```bash
+python run_target.py 45        # one asteroid by designation, from all available data
+```
+
+- **One command per asteroid**: `run_target.py` downloads the MPC ADES observations and the
+  DAMIT lightcurves, centres the period search on a literature period, takes size priors from
+  published measurements, and runs the whole pipeline down to meshes and 3D viewers.
 - A **global layer** samples the spin state with dynesty nested sampling and marginalises a
   convex shape by a Laplace approximation. It finds every pole solution and its evidence,
   including the mirror solutions a single apparition cannot separate.
@@ -13,13 +20,11 @@ rotation period and shape, with uncertainties.
 - **Absolute photometry** (`--absolute`): H, G1, G2 phase function, colours and calibration
   offsets are fitted with the shape. Diameter and albedo come from thermal-infrared or direct size
   priors (SsODNet), with taxonomy and Fink priors.
-- **One command per asteroid**: `python run_target.py 45` collects MPC and DAMIT photometry, a
-  literature period and size priors, and runs the whole pipeline.
 - **DAMIT** lightcurves and models are downloaded and converted (`damit_fetch.py`), fitted
   together with survey data, and compared with lcinv results (`compare_damit.py`).
 
-It reads Rubin-style lightcurve files and MPC ADES files directly and gets the viewing geometry
-from JPL Horizons.
+Its standard input is MPC ADES data, downloaded by designation. DAMIT lightcurves and plain
+(Rubin-style) lightcurve files are optional inputs. The viewing geometry comes from JPL Horizons.
 
 **Documentation:** https://eggls6.github.io/lcinv/ (sources in [`docs/`](docs/)).
 
@@ -36,9 +41,22 @@ JAX. See [Installation](https://eggls6.github.io/lcinv/getting-started/installat
 
 ## Quickstart
 
-The bundled Rubin data of 2003 QN21 (K03Q21N) and their Horizons geometry are in `data/`, so
-this runs offline: a five-minute first pass, its continuation and the hybrid model, about 40
-minutes in all on a two-core laptop.
+The typical session is one command per asteroid, run from the repository folder with network
+access:
+
+```bash
+python run_target.py 45 --stations X05,T05,T08,I41,F51,F52,G96,258 --npool 8
+```
+
+It downloads the MPC observations (here only the modern surveys) and the DAMIT lightcurves, takes
+the period range from the literature, fits the global model with absolute photometry (spin
+states, period, convex shapes, H, G1, G2, diameter, albedo), and writes the convergence report,
+meshes, viewers and comparisons to `results/targets/45/`. Add `--hybrid` for the joint
+shape-and-spin sampling. See [One asteroid from all available data](https://eggls6.github.io/lcinv/guide/single-target/).
+
+To run the underlying steps by hand and offline, use the bundled Rubin data of 2003 QN21 (K03Q21N),
+a plain lightcurve file with its Horizons geometry cached in `data/`. This is a five-minute first
+pass, its continuation and the hybrid model, about 40 minutes in all on a two-core laptop:
 
 ```bash
 python run_inversion.py data/K03Q21N.lc --designation K03Q21N --location X05 --cache-dir data \
@@ -51,8 +69,8 @@ python run_hybrid.py data/K03Q21N.lc --designation K03Q21N --location X05 --cach
     --map-iter 800 --device cpu --outdir runs/K03Q21N_quick_hybrid
 ```
 
-The [Quickstart](https://eggls6.github.io/lcinv/getting-started/quickstart/) walks through the
-output; production settings and their results are in
+The [Quickstart](https://eggls6.github.io/lcinv/getting-started/quickstart/) walks through both;
+production settings and their results are in
 [Reference results](https://eggls6.github.io/lcinv/examples/reference-results/).
 
 ## What is in the repository
@@ -60,8 +78,9 @@ output; production settings and their results are in
 | Path | Content |
 |---|---|
 | `lcinv/` | the Python package (`lcinv.hybrid` is the local layer) |
+| `run_target.py` | one asteroid by designation: data, period range, models and products |
 | `run_inversion.py`, `run_hybrid.py`, `run_binary.py` | the three models |
-| `run_target.py`, `batch_shapes.py`, `compare_models.py`, `complexity_scan.py`, `check_convergence.py`, `export_obj.py`, `make_viewer.py`, ... | batch runs, model comparison, diagnostics and products; every script has `--help` |
+| `batch_shapes.py`, `damit_fetch.py`, `compare_damit.py`, `compare_models.py`, `complexity_scan.py`, `check_convergence.py`, `export_obj.py`, `make_viewer.py`, ... | batch runs, model comparison, diagnostics and products; every script has `--help` |
 | `data/` | bundled photometry (K03Q21N, 566130) with cached Horizons tables |
 | `results/` | finished reference runs of both targets |
 | `tests/` | tests (`python -m pytest tests`) and development diagnostics |
@@ -75,8 +94,8 @@ output; production settings and their results are in
 JAX_PLATFORMS=cpu python -m pytest tests -q
 ```
 
-The seven test modules take about two minutes on a laptop CPU; what they check is described in
-[Validation](https://USER.github.io/lcinv/validation/).
+The nine test modules take about two minutes on a laptop CPU; what they check is described in
+[Validation](https://eggls6.github.io/lcinv/validation/).
 
 ## Documentation site
 

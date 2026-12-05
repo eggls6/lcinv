@@ -1,40 +1,26 @@
 # Input data
 
 Every model reads its photometry through `lcinv.setup_data.prepare()`, so the rules on this page
-apply to `run_inversion.py`, `run_hybrid.py` and `run_binary.py` alike. Two formats are
-accepted, and ADES files are recognised automatically.
+apply to `run_inversion.py`, `run_hybrid.py` and `run_binary.py` alike.
 
-## Plain lightcurve files
+The **standard input is an MPC ADES file**: all observations of the target, as the MPC
+distributes them. [`run_target.py`](single-target.md) and `batch_shapes.py --download` fetch it by
+designation, and `python -m lcinv.mpc 45` downloads it on its own (to `data/mpc/45_ades.csv`).
+Two more formats are optional: [DAMIT lightcurve tables](#damit-lightcurve-tables) and
+[plain lightcurve files](#plain-lightcurve-files). The format is recognised automatically, and
+several files of any format can be given together:
 
-A CSV file with one row per observation, as produced by Rubin-style pipelines. The bundled
-`data/K03Q21N.lc` starts like this:
-
-```text
-designation,epoch,band,mag,rmsmag,flag,topodist,heliodist,phase_angle
-K03Q21N,2461094.694874841,i,20.449988202618783,0.014340379560914236,0,2.0219916413211574,2.912370099618761,10.20183277130127
-K03Q21N,2461094.6958364686,i,20.493843331232434,0.015445883820954498,0,2.021984732101937,2.912370365357962,10.201513290405273
+```bash
+python run_inversion.py data/mpc/45_ades.csv data/damit/45/lightcurves_lcinv.csv --outdir results/45
 ```
-
-| Column | Required | Meaning |
-|---|---|---|
-| `epoch` | yes | JD (UTC) of the observation; exposure mid-time unless `--obstime start` |
-| `band` | yes | filter label; each band gets its own magnitude offset |
-| `mag` | yes | apparent magnitude |
-| `rmsmag` | yes | 1-sigma uncertainty, mag |
-| `flag` | no | rows with `flag` other than 0 are dropped |
-| `exptime` | no | exposure time in s, for [exposure smearing](smearing.md) |
-| `topodist`, `heliodist`, `phase_angle` | no | if present, compared with the Horizons geometry as a check |
-| `designation` | no | informational; pass `--designation` on the command line |
-
-Rows in `--drop-bands` (default `u`) are removed. The designation is required for plain files:
-`--designation K03Q21N` (packed MPC form) or a number such as `--designation 91984`. The
-observer is `--location` (default `X05`, Rubin).
 
 ## ADES files
 
 ADES is the MPC's Astrometry Data Exchange Standard. lcinv reads its CSV, PSV and XML encodings;
-column names are matched case-insensitively. An MPC export such as the bundled
-`data/566130_ades.csv` works as is, and the designation comes from `permID`/`provID`.
+column names are matched case-insensitively. MPC downloads (`python -m lcinv.mpc`) and exports such as
+the bundled `data/566130_ades.csv` work as is. The designation comes from `permID`/`provID`, so
+`--designation` is not needed. Observation times in any ISO 8601 form are accepted, including
+the mix of forms found in MPC files.
 
 ```bash
 python run_inversion.py data/566130_ades.csv --stations X05 --outdir results/566130_X05
@@ -68,6 +54,40 @@ Rows above `--ades-max-rms` are dropped. The `exp` column is used as the exposur
 | `--ades-dense-rms` | 0.03 | median error above which a group counts as sparse |
 | `--ades-max-rms` | none | drop rows with larger error |
 | `--ades-min-group` | 5 | minimum rows per group |
+
+## DAMIT lightcurve tables
+
+`damit_fetch.py` (or `run_target.py`) converts the lightcurves of the
+[DAMIT database](damit.md) into a CSV table with the same columns as a plain lightcurve file, plus
+the asteroid-centric Sun and observer vectors and the light-time corrected epoch of every point.
+lcinv uses that geometry directly, with no Horizons query. Each DAMIT lightcurve is its own
+photometric group with a free offset. See [DAMIT lightcurves and models](damit.md).
+
+## Plain lightcurve files
+
+Optional. A CSV file with one row per observation, as produced by Rubin-style pipelines. The bundled
+`data/K03Q21N.lc` starts like this:
+
+```text
+designation,epoch,band,mag,rmsmag,flag,topodist,heliodist,phase_angle
+K03Q21N,2461094.694874841,i,20.449988202618783,0.014340379560914236,0,2.0219916413211574,2.912370099618761,10.20183277130127
+K03Q21N,2461094.6958364686,i,20.493843331232434,0.015445883820954498,0,2.021984732101937,2.912370365357962,10.201513290405273
+```
+
+| Column | Required | Meaning |
+|---|---|---|
+| `epoch` | yes | JD (UTC) of the observation; exposure mid-time unless `--obstime start` |
+| `band` | yes | filter label; each band gets its own magnitude offset |
+| `mag` | yes | apparent magnitude |
+| `rmsmag` | yes | 1-sigma uncertainty, mag |
+| `flag` | no | rows with `flag` other than 0 are dropped |
+| `exptime` | no | exposure time in s, for [exposure smearing](smearing.md) |
+| `topodist`, `heliodist`, `phase_angle` | no | if present, compared with the Horizons geometry as a check |
+| `designation` | no | informational; pass `--designation` on the command line |
+
+Rows in `--drop-bands` (default `u`) are removed. The designation is required for plain files:
+`--designation K03Q21N` (packed MPC form) or a number such as `--designation 91984`. The
+observer is `--location` (default `X05`, Rubin).
 
 ## Geometry and the Horizons cache
 

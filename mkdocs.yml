@@ -2,14 +2,14 @@ site_name: lcinv
 site_description: Bayesian convex and hybrid lightcurve inversion of asteroids from survey photometry
 site_author: Siegfried Eggl
 # Set these two to your repository before publishing:
-site_url: https://USER.github.io/lcinv/
-repo_url: https://github.com/USER/lcinv
+site_url: https://eggls6.github.io/lcinv/
+repo_url: https://github.com/eggls6/lcinv
 repo_name: lcinv
 edit_uri: edit/main/docs/
 exclude_docs: |
   _snippets/
 
-copyright: lcinv 0.3.1 · documentation built with MkDocs Material
+copyright: lcinv 0.3.2 · documentation built with MkDocs Material
 
 theme:
   name: material
@@ -110,6 +110,7 @@ nav:
       - How lcinv works: getting-started/concepts.md
   - User guide:
       - guide/index.md
+      - One asteroid from all data: guide/single-target.md
       - Input data: guide/input-data.md
       - Period search: guide/period-search.md
       - Global convex inversion: guide/global-inversion.md
@@ -123,7 +124,6 @@ nav:
       - DAMIT lightcurves and models: guide/damit.md
       - Convergence: guide/convergence.md
       - Outputs, viewers and OBJ export: guide/outputs.md
-      - One asteroid from all data: guide/single-target.md
       - Batch runs and MPC download: guide/batch.md
       - GPU and performance: guide/performance.md
   - Examples:

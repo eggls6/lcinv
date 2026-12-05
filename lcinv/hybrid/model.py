@@ -140,6 +140,10 @@ class LocalModel:
         self.e2 = jnp.asarray(data["err"], float) ** 2
         nb = int(np.max(data["band_idx"])) + 1
         self.X = jnp.asarray(np.c_[np.eye(nb)[data["band_idx"]], data["alpha"]], float)
+        _gidx = jnp.asarray(np.asarray(data["band_idx"], int))
+        self._gidx = _gidx
+        self._segsum_rel = lambda v: jax.ops.segment_sum(v, _gidx, num_segments=nb)
+        self._alpha = jnp.asarray(np.asarray(data["alpha"], float))
         self.p = self.X.shape[1]
         self.e_sun = jnp.asarray(data["e_sun"], float)
         self.e_obs = jnp.asarray(data["e_obs"], float)
@@ -176,6 +180,9 @@ class LocalModel:
     def _setup_absolute(self, alpha, band_idx):
         spec = self.abs
         self.Xabs = jnp.asarray(spec.design(band_idx))
+        self.lblock = absphot.LinearBlock(spec, band_idx)
+        gidx, ng = jnp.asarray(self.lblock.gidx), self.lblock.ng
+        self._segsum = lambda v: jax.ops.segment_sum(v, gidx, num_segments=ng)
         mu0, prec0 = spec.prior()
         self.mu0, self.prec0 = jnp.asarray(mu0), jnp.asarray(prec0)
         self.basis = jnp.asarray(ph.hg1g2_basis(alpha))
@@ -219,8 +226,9 @@ class LocalModel:
         m_shape = -2.5 * jnp.log10(L / R2 / (self.TLS + self.c_l(x) * self.TL))
         G1, G2 = self.G_of(x)
         ystar = self.y - m_shape + 2.5 * jnp.log10(ph.hg1g2_phi(self.basis, G1, G2, jnp)) - ph.K0_H
-        mu0 = self.mu0.at[0].add(absphot.size_mean_shift(self.size_kind, "vol", ln_k))
-        gamma, A, _, _, _ = absphot.gls(jnp, self.Xabs, ystar, self.e2 + jnp.exp(2 * x[3]), mu0, self.prec0)
+        gamma, A, _, _, _ = self.lblock.solve(jnp, ystar, self.e2 + jnp.exp(2 * x[3]),
+                                              absphot.size_mean_shift(self.size_kind, "vol", ln_k), self._segsum,
+                                              want_A=True)
         return gamma, A, ln_k
 
     def offset_terms(self, x, band_idx, alpha, eta):
@@ -318,16 +326,16 @@ class LocalModel:
             G1, G2 = self.G_of(x)
             m_phase = -2.5 * jnp.log10(ph.hg1g2_phi(self.basis, G1, G2, jnp))
             ystar = self.y - m_shape - m_phase - ph.K0_H
-            mu0 = self.mu0.at[0].add(absphot.size_mean_shift(self.size_kind, "vol", ln_k))
-            gamma, A, nll, corr, r = absphot.gls(jnp, self.Xabs, ystar, sig2, mu0, self.prec0)
+            shift = absphot.size_mean_shift(self.size_kind, "vol", ln_k)
+            gamma, _, nll, corr, r = self.lblock.solve(jnp, ystar, sig2, shift, self._segsum)
             point = -0.5 * (r ** 2 / sig2 + jnp.log(2 * jnp.pi * sig2))
-            d = gamma - mu0
-            return point, corr - 0.5 * jnp.sum(self.prec0 * d * d), gamma, r
+            # -nll + corr = sum(point) - 1/2 prior quadratic + corr
+            return point, corr - (nll + jnp.sum(point)), gamma, r
         ystar = self.y + 2.5 * jnp.log10(L)
-        eta, A = self._gls(ystar, sig2)
-        r = ystar - self.X @ eta
+        eta, logdetA = absphot.offsets_and_slope(jnp, ystar, 1.0 / sig2, self._alpha, self._segsum_rel)
+        r = ystar - eta[:-1][self._gidx] - eta[-1] * self._alpha
         point = -0.5 * (r ** 2 / sig2 + jnp.log(2 * jnp.pi * sig2))
-        corr = -0.5 * jnp.linalg.slogdet(A)[1] + 0.5 * self.p * jnp.log(2 * jnp.pi)
+        corr = -0.5 * logdetA + 0.5 * self.p * jnp.log(2 * jnp.pi)
         return point, corr, eta, r
 
     def logprior(self, x):

@@ -1,8 +1,9 @@
 # One asteroid from all available data
 
-`run_target.py` runs the whole pipeline for a single asteroid given only its designation. It
-collects the data itself and then runs the same steps as [batch mode](batch.md) for that one
-target.
+`run_target.py` is the standard way to use lcinv. It runs the whole pipeline for a single
+asteroid given only its designation: it collects the data itself and then runs the same steps as
+[batch mode](batch.md) for that one target. The other pages of this guide describe those steps one
+by one.
 
 ```bash
 python run_target.py 45                              # (45) Eugenia

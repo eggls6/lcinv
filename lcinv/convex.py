@@ -273,6 +273,9 @@ class ConvexInversion:
         self.err2 = jnp.asarray(err, float) ** 2
         self.nb = int(np.max(band_idx)) + 1
         self.X = jnp.asarray(np.c_[np.eye(self.nb)[band_idx], alpha], float)  # linear nuisance
+        _gidx, _nb = jnp.asarray(np.asarray(band_idx, int)), self.nb
+        self._gidx = _gidx
+        self._segsum_rel = lambda v: jax.ops.segment_sum(v, _gidx, num_segments=_nb)
         self.e_sun = jnp.asarray(e_sun, float)
         self.e_obs = jnp.asarray(e_obs, float)
         # exposure smearing: Q Gauss-Legendre nodes per exposure (Q = 1: instantaneous)
@@ -333,6 +336,9 @@ class ConvexInversion:
     def _setup_absolute(self, alpha, band_idx):
         spec = self.abs
         self.Xabs = jnp.asarray(spec.design(band_idx))
+        self.lblock = absphot.LinearBlock(spec, band_idx)
+        gidx, ng = jnp.asarray(self.lblock.gidx), self.lblock.ng
+        self._segsum = lambda v: jax.ops.segment_sum(v, gidx, num_segments=ng)
         mu0, prec0 = spec.prior()
         self.mu0 = jnp.asarray(mu0)
         self.prec0 = jnp.asarray(prec0)
@@ -357,7 +363,7 @@ class ConvexInversion:
         sig2 = self.err2 + jnp.exp(2 * lnsj)
         cl = self.c_l(theta)
         S = self.scattering_matrix(lam, bet, P, 0.0, cl)
-        o = self._abs_terms(z, S, sig2, cl)
+        o = self._abs_terms(z, S, sig2, cl, want_A=True)
         return o["gamma"], o["Aprec"], self.ln_k_of(self.areas(z))
 
     def shape_coeffs(self, z):
@@ -374,7 +380,7 @@ class ConvexInversion:
         ab, bc = self.axis_ratios(A)
         return jnp.log(ph.deff_over_dvol_ellipsoid(ab, jnp.clip(bc, 0.5, None), jnp))
 
-    def _abs_terms(self, z, S, sig2, c_l=None, basis=None, TLS=None, TL=None, linear=True):
+    def _abs_terms(self, z, S, sig2, c_l=None, basis=None, TLS=None, TL=None, linear=True, want_A=False):
         c_l = self.c_lambert if c_l is None else c_l
         A = self.areas(z)
         L = S @ A
@@ -389,9 +395,9 @@ class ConvexInversion:
         out = dict(m_shape=m_shape, m_phase=m_phase, G1=G1, G2=G2)
         if linear:
             ln_k = self.ln_k_of(A) if self.size_kind == "vol" else 0.0
-            mu0 = self.mu0.at[0].add(absphot.size_mean_shift(self.size_kind, "eff", ln_k))
             ystar = self.mag - m_shape - m_phase - ph.K0_H
-            gamma, Aprec, nll, corr, r = absphot.gls(jnp, self.Xabs, ystar, sig2, mu0, self.prec0)
+            gamma, Aprec, nll, corr, r = self.lblock.solve(
+                jnp, ystar, sig2, absphot.size_mean_shift(self.size_kind, "eff", ln_k), self._segsum, want_A)
             out.update(gamma=gamma, Aprec=Aprec, nll=nll, corr=corr, r=r,
                        model=self.mag - r)
         return out
@@ -508,9 +514,9 @@ class ConvexInversion:
         L = S @ self.areas(c)
         y = self.mag + 2.5 * jnp.log10(L)
         W = 1.0 / sig2
-        XtW = self.X.T * W
-        beta = jnp.linalg.solve(XtW @ self.X, XtW @ y)
-        return -2.5 * jnp.log10(L) + self.X @ beta, beta
+        alpha = self.X[:, -1]
+        beta, _ = absphot.offsets_and_slope(jnp, y, W, alpha, self._segsum_rel)
+        return -2.5 * jnp.log10(L) + beta[:-1][self._gidx] + beta[-1] * alpha, beta
 
     def nll(self, c, S, sig2, c_l=None):
         """Gaussian negative log-likelihood of the data for shape `c`, scattering matrix `S` and
@@ -612,7 +618,7 @@ class ConvexInversion:
         logL = -fval + 0.5 * self.nz * jnp.log(2 * jnp.pi) - 0.5 * logdet
         out = dict(c=c, H=H, grad_norm=jnp.linalg.norm(g), min_eig=ev[0])
         if self.abs is not None:
-            o = self._abs_terms(c, S, sig2, cl)
+            o = self._abs_terms(c, S, sig2, cl, want_A=True)
             logL = logL + o["corr"]
             if self.pole_prior:
                 from lcinv.physpriors import pole_logprior

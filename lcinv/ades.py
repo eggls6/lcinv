@@ -59,7 +59,7 @@ def _read_table(path):
         df = pd.read_csv(StringIO("".join(lines)), sep="|", skipinitialspace=True, dtype=str)
         df.columns = [c.strip() for c in df.columns]
         return df.apply(lambda s: s.str.strip() if s.dtype == object else s)
-    return pd.read_csv(path, dtype={"mag": str})
+    return pd.read_csv(path, dtype={"mag": str}, low_memory=False)
 
 
 def _decimals(s):
@@ -127,7 +127,7 @@ def read_ades(path, stations=None, exclude_stations=None, bands=None, max_rms=No
     if d.empty:
         raise ValueError(f"{path}: no photometry left after station/band selection")
 
-    t = pd.to_datetime(d["obstime"].astype(str).str.strip(), utc=True)
+    t = parse_obstime(d["obstime"])
     d["epoch"] = (t - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds().values / 86400.0 + 2440587.5
 
     rms = pd.to_numeric(d["rmsmag"], errors="coerce") if "rmsmag" in d.columns else pd.Series(np.nan, index=d.index)
@@ -286,6 +286,19 @@ def opts_from_args(a):
                 bands=parse_list(get("ades_bands")), default_rms=get("ades_default_rms", 0.10),
                 sparse_floor=get("ades_sparse_floor", 0.05), dense_rms=get("ades_dense_rms", 0.03),
                 max_rms=get("ades_max_rms"), min_group=get("ades_min_group", 5))
+
+
+def parse_obstime(s):
+    """UTC timestamps of ADES ``obsTime`` strings.
+
+    The MPC archive mixes ISO 8601 variants in one file (with and without fractional seconds,
+    ``Z`` or ``+00:00``), so the format is not inferred from the first row.
+    """
+    s = pd.Series(s).astype(str).str.strip()
+    try:
+        return pd.to_datetime(s, utc=True, format="ISO8601")
+    except (TypeError, ValueError):            # pandas < 2.0 has no format="ISO8601"
+        return pd.to_datetime(s.map(pd.Timestamp), utc=True)
 
 
 def designation_from_file(path):

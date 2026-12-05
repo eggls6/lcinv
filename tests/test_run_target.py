@@ -82,3 +82,17 @@ def test_run_target_dry_run(tmp_path, monkeypatch, capsys):
     assert any("compare_damit.py" in l for l in txt.splitlines())
     info = json.load(open(os.path.join(out, "566130", "target.json")))
     assert info["period"]["source"] == "DAMIT model 101" and info["ades"]["n_phot"] == 194
+
+
+def test_ades_mixed_obstime_formats(tmp_path):
+    """The MPC archive mixes obsTime with and without fractional seconds in one file."""
+    from lcinv import ades
+    d = pd.read_csv(os.path.join(ROOT, "data", "566130_ades.csv"), dtype=str, low_memory=False)
+    col = next(c for c in d.columns if c.lower() == "obstime")
+    ref = ades.read_ades(os.path.join(ROOT, "data", "566130_ades.csv"))
+    d.loc[d.index[1::2], col] = d.loc[d.index[1::2], col].str.replace(r"\.\d+Z$", "Z", regex=True)
+    p = tmp_path / "mixed.csv"
+    d.to_csv(p, index=False)
+    out = ades.read_ades(str(p))
+    assert len(out) == len(ref)
+    assert np.abs(out["epoch"].values - ref["epoch"].values).max() < 1.0 / 86400   # within 1 s

@@ -9,13 +9,15 @@ repository, install the dependencies, and run the scripts from the repository fo
 - The scientific stack listed in `requirements.txt` and `pyproject.toml`: NumPy, SciPy (1.15
   or newer), pandas, Matplotlib, JAX, Optax, dynesty, NumPyro, ArviZ, h5netcdf, h5py, Astropy,
   astroquery and corner.
-- Network access to JPL Horizons the first time a target is run. Geometry is cached in
-  `--cache-dir`, so later runs work offline. Both bundled targets ship with their caches.
+- Network access the first time a target is run: the MPC (observations), DAMIT (lightcurves
+  and models), SsODNet, Fink and the JPL SBDB (periods and size priors), and JPL Horizons
+  (geometry). Every answer is cached, so later runs work offline (`--offline` for the priors).
+  Both bundled targets ship with their caches.
 
 ## Install
 
 ```bash
-git clone https://github.com/USER/lcinv.git
+git clone https://github.com/eggls6/lcinv.git
 cd lcinv
 python -m venv .venv && source .venv/bin/activate     # or a conda environment
 pip install -r requirements.txt
@@ -27,7 +29,7 @@ To import `lcinv` from anywhere, also install the package itself in editable mod
 Check the installation:
 
 ```bash
-python -c "import lcinv; print(lcinv.__version__)"     # 0.2.0
+python -c "import lcinv; print(lcinv.__version__)"     # 0.3.2
 python run_inversion.py --help | head -5
 python -m pytest tests -q                              # the test suite, about 2 minutes
 ```
@@ -48,9 +50,13 @@ CPU workers in parallel usually beat a GPU there. The hybrid layer's NUTS sample
 helps. A typical split on a workstation:
 
 ```bash
-python run_inversion.py data/X.lc --designation X --device cpu --npool 8 --outdir results/X
-python run_hybrid.py   data/X.lc --designation X --global-dir results/X --device gpu --chains 4 \
-       --outdir results/X_hybrid
+# one command: the global layer on CPU workers, the hybrid layer on the GPU
+python run_target.py 45 --hybrid --npool 8 --device cpu --hybrid-args="--device gpu --chains 4"
+
+# or the two layers by hand
+python run_inversion.py data/mpc/45_ades.csv --absolute --device cpu --npool 8 --outdir results/45
+python run_hybrid.py   data/mpc/45_ades.csv --absolute --global-dir results/45 --device gpu --chains 4 \
+       --outdir results/45_hybrid
 ```
 
 [GPU and performance](../guide/performance.md) explains the memory settings, worker threads and
@@ -99,5 +105,10 @@ Horizons queries fail or time out
     station).
 
 `--designation is required for non-ADES lightcurves`
-:   Plain lightcurve files carry no designation; pass `--designation`. ADES files supply it from
-    `permID`/`provID`.
+:   Plain lightcurve files carry no designation; pass `--designation`. ADES files, the standard
+    input, supply it from `permID`/`provID`, and `run_target.py` takes it as its argument.
+
+MPC, DAMIT, SsODNet or Fink queries fail
+:   `run_target.py` reports which service was unreachable and continues without it where it can:
+    without DAMIT it uses the MPC data alone, and without SsODNet or Fink it uses broad priors.
+    Rerun later; finished downloads are cached.

@@ -74,6 +74,8 @@ def parse(argv=None):
 def main(argv=None):
     """Command line of run_target.py."""
     a = parse(argv)
+    a.data_dir = os.path.abspath(a.data_dir)          # the pipeline steps run from the repository folder
+    a.outroot = os.path.abspath(a.outroot)
     from lcinv import mpc, damit, physpriors
     num = bs.horizons_name(a.target)
     name = bs.safe_name(a.target)

@@ -6,9 +6,10 @@ physical priors. It is the step to run when you need shape uncertainties you can
 whether the body spins about its axis of maximum inertia.
 
 ```bash
-python run_inversion.py data/K03Q21N.lc --designation K03Q21N --outdir results/K03Q21N       # global
-python run_hybrid.py   data/K03Q21N.lc --designation K03Q21N --global-dir results/K03Q21N \
-       --outdir results/K03Q21N_hybrid --sensitivity                                         # local
+python run_target.py 45 --hybrid                                             # both layers, or by hand:
+python run_inversion.py data/mpc/45_ades.csv --absolute --outdir results/45      # global
+python run_hybrid.py   data/mpc/45_ades.csv --absolute --global-dir results/45 \
+       --outdir results/45_hybrid --sensitivity                                 # local
 ```
 
 `--global-dir` supplies the spin-state centres, the period prior, the clipped outliers and the

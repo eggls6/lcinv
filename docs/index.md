@@ -12,8 +12,12 @@ hide:
 
 <p class="lc-hero__lede">lcinv inverts asteroid lightcurves into pole, rotation period and shape. A global
 nested-sampling layer finds every spin solution and its evidence; a local NUTS layer then samples
-shape and spin jointly within each solution. It reads Rubin-style lightcurves, MPC ADES files and
-DAMIT lightcurves directly, and can fit absolute magnitudes for the diameter and albedo.</p>
+shape and spin jointly within each solution. Give it a designation, and it fetches the MPC ADES
+observations and the DAMIT lightcurves itself, then fits the diameter and albedo together with the shape.</p>
+
+```bash
+python run_target.py 45        # (45) Eugenia: data, period range, models, products
+```
 
 <figure class="lc-hero__figure no-lightbox" markdown>
 --8<-- "assets/hero_lightcurve.svg"
@@ -26,7 +30,7 @@ DAMIT lightcurves directly, and can fit absolute magnitudes for the diameter and
 <div class="lc-hero__actions" markdown>
 [Install](getting-started/installation.md){ .md-button .md-button--primary }
 [Run the quickstart](getting-started/quickstart.md){ .md-button }
-[Browse the options](reference/cli/run_inversion.md){ .md-button }
+[Browse the options](reference/cli/run_target.md){ .md-button }
 </div>
 
 </div>
@@ -38,7 +42,7 @@ DAMIT lightcurves directly, and can fit absolute magnitudes for the diameter and
 
 **Data and geometry**
 
-Plain lightcurve CSV or ADES (CSV, PSV, XML). Sun and observer directions from JPL Horizons, cached, light-time corrected per station.
+MPC ADES observations downloaded by designation, DAMIT lightcurves, optionally plain lightcurve files. Sun and observer directions from JPL Horizons, cached, light-time corrected per station.
 
 [Input data](guide/input-data.md)
 
@@ -89,8 +93,8 @@ Star-shaped radius field with an inertia prior, sampled with spin by NUTS in eac
 ## Where to go next
 
 <ul class="lc-links" markdown>
-<li markdown="block">[Quickstart](getting-started/quickstart.md)<span>Install, run a global inversion on the bundled Rubin lightcurve, read the results.</span></li>
-<li markdown="block">[One asteroid in one command](guide/single-target.md)<span><code>run_target.py 45</code>: MPC and DAMIT data, literature period, size priors, the whole pipeline.</span></li>
+<li markdown="block">[Quickstart](getting-started/quickstart.md)<span>The typical session with <code>run_target.py</code>, then the same steps by hand on bundled data.</span></li>
+<li markdown="block">[One asteroid in one command](guide/single-target.md)<span>Everything <code>run_target.py</code> does: MPC and DAMIT data, literature period, size priors, the whole pipeline.</span></li>
 <li markdown="block">[Absolute photometry](guide/absolute.md)<span>H, G1, G2, diameter and albedo with the shape, using thermal-infrared and direct size measurements as priors.</span></li>
 <li markdown="block">[How lcinv works](getting-started/concepts.md)<span>The two layers, the phase gauge, the Laplace step and what each output means.</span></li>
 <li markdown="block">[Vetted examples](examples/index.md)<span>Nine worked examples, each run on the bundled data with the commands shown.</span></li>

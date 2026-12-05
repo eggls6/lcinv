@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.2
+
+### Changed
+
+- The group offsets are eliminated analytically in both modes: per-group sums replace the dense
+  normal equations (`lcinv.absphot.LinearBlock`, `lcinv.absphot.offsets_and_slope`). Results are
+  unchanged up to rounding. With hundreds of station/band groups (all MPC photometry of a numbered
+  asteroid), a likelihood evaluation is about 10 times faster (4,800 points, 450 groups: 11 s to
+  1.1 s absolute, 12 s to 1.2 s relative).
+- `tests/test_cl.py`: the comparison with the stored ln L allows 1e-4 (rounding differs between
+  JAX versions and processors).
+
+### Documentation
+
+- `run_target.py` is the standard way of working: the quickstart, the user guide's typical
+  session, the home page and the README start from it, and the step-by-step scripts are shown as
+  what runs underneath.
+- MPC ADES is presented as the standard input (downloaded by designation); plain lightcurve files
+  and converted DAMIT tables are the optional formats.
+- GitHub links point to `eggls6/lcinv`.
+
+### Fixed
+
+- ADES files whose `obsTime` mixes formats (with and without fractional seconds, as in the MPC
+  archive) failed to load (`lcinv.ades.parse_obstime`).
+- `run_target.py`: `--data-dir` and `--outroot` are made absolute, so the caches do not depend on
+  the folder it is started from. No more pandas DtypeWarning when reading MPC files.
+
 ## 0.3.1
 
 ### Added

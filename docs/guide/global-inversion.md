@@ -6,9 +6,11 @@ with uncertainties for each. Everything else (hybrid model, binary model, compar
 its output folder.
 
 ```bash
-python run_inversion.py data/K03Q21N.lc --designation K03Q21N --location X05 \
-       --nlive 400 --npool 16 --outdir results/K03Q21N
+python run_inversion.py data/mpc/45_ades.csv --absolute --nlive 400 --npool 16 --outdir results/45
 ```
+
+[`run_target.py`](single-target.md) runs it for you, with the period range from the literature
+and DAMIT lightcurves added. Run it by hand to control every option.
 
 ## What a run does
 

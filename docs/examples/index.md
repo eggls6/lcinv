@@ -1,7 +1,9 @@
 # Examples
 
 Every example on these pages was run for the documentation with lcinv 0.2.0, and the outputs
-shown are the real ones, copied from the terminal or the results folder. Most use short sampler
+shown are the real ones, copied from the terminal or the results folder. They run the individual
+scripts on the bundled data, offline, to show each step; in everyday use
+[`run_target.py`](../guide/single-target.md) runs these steps for you, from data it downloads. Most use short sampler
 settings so that they finish in minutes on a laptop CPU; the production runs of the same data
 are on [Reference results](reference-results.md).
 

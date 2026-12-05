@@ -13,6 +13,9 @@ best fit.
 | Strength | multimodality, evidence, period aliases | non-Gaussian shape uncertainty, physical priors |
 | Weakness | approximate shape marginal; no inertia constraint | cannot move between solutions; no evidence of its own |
 
+In everyday use [`run_target.py`](../guide/single-target.md) runs both layers on data it
+downloads for the target. The rest of this page explains what they do.
+
 The distinct pole solutions are called **spin states** (spin state 1, 2, ...). The global layer
 finds them; the local layer samples each one; their weights come from the local model's Laplace
 evidence.

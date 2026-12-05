@@ -292,3 +292,39 @@ def test_damit_model_brightness_ellipsoid():
     # long axis towards the observer at phase 0: minimum; broadside a quarter period later: maximum
     assert np.isclose(L[0], L.min(), rtol=1e-3) and np.isclose(L[np.argmin(np.abs(t * 24 - 1.5))], L.max(), rtol=2e-3)
     assert np.isclose(L[np.argmin(np.abs(t * 24 - 3.0))], L.min(), rtol=2e-3)
+
+
+def test_linear_block_matches_dense_gls():
+    """The grouped elimination of the calibration offsets equals the dense marginalisation."""
+    geo, bands, stations, D = _spec_D()
+    rng = np.random.default_rng(6)
+    n = len(geo["t"])
+    D = __import__("synthetic_abs").make_D(geo, rng.choice(["g", "r", "V", "o"], n),
+                                           rng.choice(["X05", "I41", "703", "F51"], n), np.zeros(n), np.full(n, 0.01))
+    meta = absphot.group_metadata(D)
+    meta[1]["calib_sd"] = None                                     # one free group
+    spec = absphot.AbsSpec(meta, size=dict(mu=0.3, sd=0.2, kind="eff", source="t"))
+    X = spec.design(D["band_idx"])
+    mu0, P0 = spec.prior()
+    y, s2 = rng.normal(15, 0.3, n), rng.uniform(1e-4, 4e-3, n)
+    B = absphot.LinearBlock(spec, D["band_idx"])
+    mu1 = mu0.copy()
+    mu1[0] += 0.2
+    ref = absphot.gls(np, X, y, s2, mu1, P0)
+    out = B.solve(np, y, s2, mu_shift=0.2, want_A=True)
+    for u, v in zip(ref, out):
+        assert np.allclose(u, v, rtol=1e-9, atol=1e-9)
+
+
+def test_offsets_and_slope_matches_normal_equations():
+    rng = np.random.default_rng(8)
+    n, nb = 300, 7
+    g = rng.integers(0, nb, n)
+    alpha = rng.uniform(2, 25, n)
+    y, W = rng.normal(size=n), rng.uniform(10, 1000, n)
+    X = np.c_[np.eye(nb)[g], alpha]
+    A = (X.T * W) @ X
+    ref = np.linalg.solve(A, (X.T * W) @ y)
+    beta, logdet = absphot.offsets_and_slope(np, y, W, alpha, lambda v: np.bincount(g, weights=v, minlength=nb))
+    assert np.allclose(beta, ref, rtol=1e-10, atol=1e-12)
+    assert np.isclose(logdet, np.linalg.slogdet(A)[1], rtol=1e-12)

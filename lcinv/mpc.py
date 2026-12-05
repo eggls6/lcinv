@@ -130,7 +130,7 @@ def fetch_ades(desig, path, refresh=False, require_photometry=True, **kw):
     downloaded : bool
     """
     if os.path.exists(path) and not refresh:
-        d = pd.read_csv(path, dtype={"mag": str})
+        d = pd.read_csv(path, dtype={"mag": str}, low_memory=False)
         return path, len(d), _n_phot(d), False
     d = query_ades(desig, **kw)
     if d.empty:

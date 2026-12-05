@@ -30,9 +30,9 @@ Finished runs and figures
 Devices
     `jaxenv` (JAX platform and GPU memory; import before JAX).
 
-Documentation: https://USER.github.io/lcinv/
+Documentation: https://eggls6.github.io/lcinv/
 """
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 import os as _os
 

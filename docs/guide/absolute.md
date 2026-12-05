@@ -49,7 +49,8 @@ m_i = H_V + C_b + \delta_g - 2.5\log_{10}\Phi(\alpha_i; G_1, G_2) - 2.5\log_{10}
   are volume-equivalent.
 
 The linear parameters \(\gamma = (\ln D, \ln p_V, C_b, \delta_g)\) have Gaussian priors and are
-marginalised analytically (`lcinv.absphot.gls`), the way the free offsets were profiled before.
+marginalised analytically (`lcinv.absphot.LinearBlock`, which eliminates the per-group offsets
+first, so hundreds of station/band groups cost little), the way the free offsets were profiled before.
 The relative model is the special case in which every \(\delta_g\) is free.
 
 !!! note "What the photometry can and cannot tell"

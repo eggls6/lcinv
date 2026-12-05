@@ -223,6 +223,107 @@ def gls(xp, X, ystar, sig2, mu0, prec0):
     return gamma, A, nll, corr, r
 
 
+class LinearBlock:
+    """Fast Gaussian marginalisation of gamma exploiting its structure.
+
+    Every point of group g has the same design row, and each calibration offset delta_g acts on
+    one group only. With per-group sums ``w_g = sum W_i`` and ``s_g = sum W_i y_i``, the offsets are
+    eliminated analytically (their precision block is diagonal), leaving a small system for
+    ``a = (ln D, ln p_V, colours)``:
+
+        S = G_a^T diag(w P / (w + P)) G_a + diag(P_a),   rhs = G_a^T (s P / (w + P)) + P_a mu_a,
+        a = S^-1 rhs,   delta = (s - w G_a a) / (w + P),   ln det A = ln det S + sum ln(w + P).
+
+    The cost is O(N + n_groups k^2 + k^3) with k = 2 + n_colours, instead of O(N m^2 + m^3) with
+    m = k + n_groups: what makes data sets with hundreds of station/band groups (all MPC
+    photometry of a numbered asteroid) practical. `gls` is the dense reference.
+
+    Parameters
+    ----------
+    spec : AbsSpec
+    band_idx : array_like
+        Group index of every point.
+    """
+
+    def __init__(self, spec, band_idx):
+        self.gidx = np.asarray(band_idx, int)
+        self.ng = len(spec.groups)
+        G = spec.design(np.arange(self.ng))
+        self.ka = G.shape[1] - self.ng
+        self.Ga = G[:, :self.ka]
+        mu0, prec0 = spec.prior()
+        self.mu_a, self.P_a, self.P_d = mu0[:self.ka], prec0[:self.ka], prec0[self.ka:]
+        self.m = G.shape[1]
+
+    def solve(self, xp, ystar, sig2, mu_shift=0.0, segsum=None, want_A=False):
+        """As `gls` (same return values; ``A`` is None unless `want_A`).
+
+        Parameters
+        ----------
+        segsum : callable, optional
+            ``segsum(values) -> per-group sums``; default ``np.bincount`` (pass
+            ``lambda v: jax.ops.segment_sum(v, gidx, num_segments=ng)`` under JAX).
+        mu_shift : scalar
+            Added to the prior mean of ln D (size prior of the other diameter kind).
+        """
+        if segsum is None:
+            segsum = lambda v: np.bincount(self.gidx, weights=v, minlength=self.ng)  # noqa: E731
+        Ga = xp.asarray(self.Ga)
+        P_a, P_d = xp.asarray(self.P_a), xp.asarray(self.P_d)
+        mu_a = xp.asarray(self.mu_a)
+        if xp is np:
+            mu_a = mu_a.copy()
+            mu_a[0] = mu_a[0] + mu_shift
+        else:
+            mu_a = mu_a.at[0].add(mu_shift)
+        W = 1.0 / sig2
+        w = segsum(W)
+        sv = segsum(W * ystar)
+        f = P_d / (w + P_d)
+        S = (Ga.T * (w * f)) @ Ga + xp.diag(P_a)
+        a = xp.linalg.solve(S, Ga.T @ (sv * f) + P_a * mu_a)
+        d = (sv - w * (Ga @ a)) / (w + P_d)
+        r = ystar - (Ga @ a + d)[self.gidx]
+        da = a - mu_a
+        nll = (0.5 * xp.sum(r * r * W) + 0.5 * xp.sum(P_a * da * da) + 0.5 * xp.sum(P_d * d * d)
+               + 0.5 * xp.sum(xp.log(2 * np.pi * sig2)))
+        logdetA = xp.linalg.slogdet(S)[1] + xp.sum(xp.log(w + P_d))
+        corr = -0.5 * logdetA + 0.5 * (xp.sum(xp.log(P_a)) + xp.sum(xp.log(P_d)))
+        gamma = xp.concatenate([a, d])
+        A = None
+        if want_A:
+            Aaa = (Ga.T * w) @ Ga + xp.diag(P_a)
+            Aad = Ga.T * w
+            A = xp.concatenate([xp.concatenate([Aaa, Aad], 1),
+                                xp.concatenate([Aad.T, xp.diag(w + P_d)], 1)], 0)
+        return gamma, A, nll, corr, r
+
+
+def offsets_and_slope(xp, y, W, alpha, segsum):
+    """Weighted least squares of free group offsets and one common phase slope (relative mode).
+
+    Same solution as solving the normal equations of ``X = [one-hot(group), alpha]``, but the
+    offsets are eliminated analytically: with per-group sums ``w_g``, ``s_g = sum W y`` and
+    ``a_g = sum W alpha``, the slope is ``(sum W alpha y - sum a_g s_g / w_g) /
+    (sum W alpha^2 - sum a_g^2 / w_g)`` and ``o_g = (s_g - a_g slope) / w_g``. O(N + n_groups)
+    instead of O(N m^2 + m^3).
+
+    Returns
+    -------
+    beta : array
+        Offsets per group, then the slope.
+    logdet : scalar
+        ``ln det(X^T W X)``.
+    """
+    w = segsum(W)
+    sv = segsum(W * y)
+    av = segsum(W * alpha)
+    den = xp.sum(W * alpha * alpha) - xp.sum(av * av / w)
+    slope = (xp.sum(W * alpha * y) - xp.sum(av * sv / w)) / den
+    off = (sv - av * slope) / w
+    return xp.concatenate([off, xp.reshape(slope, (1,))]), xp.sum(xp.log(w)) + xp.log(den)
+
+
 def size_mean_shift(spec_kind, model_kind, ln_k):
     """Shift of the ln D prior mean from the prior's kind to the model's kind, given
     ``ln_k = ln(D_eff / D_vol)`` of the current shape."""
