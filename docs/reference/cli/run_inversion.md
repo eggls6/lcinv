@@ -37,14 +37,19 @@ python run_inversion.py [-h] [--designation DESIGNATION] [--location LOCATION]
                         [--cohesion-max PA] [--diameter-km DIAMETER_KM]
                         [--H H] [--albedo ALBEDO] [--size-from-H]
                         [--density DENSITY] [--friction-angle FRICTION_ANGLE]
-                        [--cohesion-softness COHESION_SOFTNESS]
+                        [--cohesion-softness COHESION_SOFTNESS] [--absolute]
+                        [--size-prior SIZE_PRIOR]
+                        [--albedo-prior ALBEDO_PRIOR] [--taxonomy TAXONOMY]
+                        [--g-prior G_PRIOR] [--fink {ztf,lsst,off}]
+                        [--fink-pole-prior] [--calib-sigma CALIB_SIGMA]
+                        [--physpriors-dir PHYSPRIORS_DIR] [--offline]
                         [--device {auto,cpu,gpu}]
                         [--gpu-mem-fraction GPU_MEM_FRACTION]
                         [--gpu-preallocate] [--worker-device {cpu,gpu,auto}]
                         [--worker-threads WORKER_THREADS] [--resume]
                         [--extra-calls EXTRA_CALLS] [--n-post N_POST]
                         [--n-obj N_OBJ]
-                        lc
+                        lc [lc ...]
 ```
 
 ```text
@@ -52,19 +57,24 @@ End-to-end Bayesian convex inversion of a single lightcurve file.
 
   python run_inversion.py data/K03Q21N.lc --designation K03Q21N --location X05       --nlive 400 --period-prior gaussian --ab-prior lower --outdir results/K03Q21N
 
+  # absolute photometry with a size prior, survey data plus DAMIT lightcurves (damit_fetch.py)
+  python run_inversion.py data/45_ades.csv data/damit/45/lightcurves_lcinv.csv --designation 45       --absolute --size-prior auto --outdir results/45_abs
+
 Steps
   1. geometry from JPL Horizons (astroquery; cached CSV in --cache-dir), light-time corrected
   2. multiband Fourier period search, period uncertainty, amplitude -> a/b prior
   3. JAX convex model, Laplace-marginalised shape, jitter
   4. dynesty nested sampling over (lambda, beta, P, ln sigma_jit)
   5. posterior shape ensemble, Minkowski reconstruction, OBJ files, figures, summary.json
+  With --absolute: H, G1, G2 phase function, colours, calibration offsets, diameter and albedo
+  (lcinv.absphot, lcinv.physpriors), reported under "absolute" in summary.json.
 ```
 
 ## Positional arguments
 
 | Option | Default | Description |
 |---|---|---|
-| `lc` | – | lightcurve file: Rubin-style .lc/.csv with epoch, mag, err, band (and optional geometry), or an MPC ADES CSV/PSV/XML file |
+| `lc` | – | lightcurve file(s): Rubin-style .lc/.csv with epoch, mag, err, band (and optional geometry), an MPC ADES CSV/PSV/XML file, or a converted DAMIT table (damit_fetch.py); several files are merged |
 
 ## Options
 
@@ -75,7 +85,7 @@ Steps
 | `--cache-dir`&nbsp;<code>CACHE_DIR</code> | `data` | folder for cached JPL Horizons tables (reused when they cover the epochs) |
 | `--outdir`&nbsp;<code>OUTDIR</code> | `results` | results folder (created if needed) |
 | `--drop-bands`&nbsp;<code>DROP_BANDS</code> | `u` | comma-separated bands to remove before fitting (empty string keeps all) |
-| `--pmin`&nbsp;<code>PMIN</code> | `2.0` | min rotation period searched [h] |
+| `--pmin`&nbsp;<code>PMIN</code> | `2.0` | shortest rotation period accepted [h]; the periodogram starts at min(1 h, --pmin), and a deeper minimum below --pmin triggers a warning |
 | `--pmax`&nbsp;<code>PMAX</code> | `30.0` | max rotation period searched [h] |
 | `--harmonics`&nbsp;<code>HARMONICS</code> | `6` | Fourier harmonics K of the period search (rotation frequency as fundamental) |
 | `--sys-err`&nbsp;<code>SYS_ERR</code> | `0.015` | error floor for period search [mag] |
@@ -84,7 +94,7 @@ Steps
 | `--period`&nbsp;<code>PERIOD</code> | – | override prior centre [h] |
 | `--period-sigma`&nbsp;<code>PERIOD_SIGMA</code> | – | override prior sigma [h] |
 | `--period-nsig`&nbsp;<code>PERIOD_NSIG</code> | `5.0` | half-width of the period prior in units of its sigma |
-| `--search-window`&nbsp;<code>W</code> | – | period search only within --period x (1 +- W) instead of the full 1 h .. --pmax grid; needed for multi-apparition data, whose full grid has ~1e7 trial periods |
+| `--search-window`&nbsp;<code>W</code> | – | search the period only within --period x (1 +- W) instead of the full grid; needed for multi-apparition data, whose full grid has millions of trial periods |
 | `--ab-prior`&nbsp;<code>AB_PRIOR</code> | `lower` | a/b prior from the amplitude: one-sided lower bound or lognormal One of `none`, `lower`, `lognormal`. |
 | `--ab`&nbsp;<code>AB</code> | – | override a/b value |
 | `--ab-sigma`&nbsp;<code>AB_SIGMA</code> | – | sigma of ln(a/b) |
@@ -152,6 +162,21 @@ Steps
 | `--friction-angle`&nbsp;<code>FRICTION_ANGLE</code> | `90.0` | internal friction angle (deg); 90 = conservative limit (their eq. 24) |
 | `--cohesion-softness`&nbsp;<code>COHESION_SOFTNESS</code> | `0.1` | width of the soft limit in ln(sigma_req / cohesion_max) |
 
+## Absolute photometry and size (--absolute)
+
+| Option | Default | Description |
+|---|---|---|
+| `--absolute` | off | fit absolute magnitudes: H, G1, G2 phase function, colours and calibration offsets, and the diameter and albedo (with a size prior) |
+| `--size-prior`&nbsp;<code>SIZE_PRIOR</code> | `auto` | 'auto' (SsODNet: direct measurements, else thermal IR), 'ir' (thermal IR only), 'direct', 'none', or 'D_KM,SD_LN[,eff\|vol]' (e.g. 1.2,0.15,eff) |
+| `--albedo-prior`&nbsp;<code>ALBEDO_PRIOR</code> | `auto` | 'auto' (taxonomy from SsODNet or --taxonomy, else median 0.15, sd(ln) 0.8) or 'MEDIAN,SD_LN' |
+| `--taxonomy`&nbsp;<code>TAXONOMY</code> | – | taxonomic class/complex (overrides SsODNet), e.g. S, C, Xe |
+| `--g-prior`&nbsp;<code>G_PRIOR</code> | `auto` | 'auto' (Fink if it passes the quality checks, else taxonomy, else broad), 'taxonomy', 'broad' or 'G1,SD1,G2,SD2' |
+| `--fink`&nbsp;<code>FINK</code> | `ztf` | Fink SSOFT for (G1, G2) and colour priors (period never used) One of `ztf`, `lsst`, `off`. |
+| `--fink-pole-prior` | off | add the Fink pole (and its mirror) as a soft prior (off by default) |
+| `--calib-sigma`&nbsp;<code>CALIB_SIGMA</code> | `""` | calibration prior sd overrides per station, e.g. 'X05=0.01,I41=0.05,*=0.2,DAMIT=free' |
+| `--physpriors-dir`&nbsp;<code>PHYSPRIORS_DIR</code> | – | cache folder for SsODNet/Fink answers (default &lt;cache-dir&gt;/physpriors) |
+| `--offline` | off | do not query SsODNet or Fink (cached answers are still used) |
+
 ## JAX device and memory
 
 | Option | Default | Description |
@@ -162,4 +187,4 @@ Steps
 | `--worker-device`&nbsp;<code>WORKER_DEVICE</code> | `cpu` | JAX platform of the likelihood pool workers (default cpu; with gpu, all workers share one GPU without preallocation) One of `cpu`, `gpu`, `auto`. |
 | `--worker-threads`&nbsp;<code>WORKER_THREADS</code> | `1` | threads per CPU pool worker (default 1; npool x threads should not exceed the number of physical cores) |
 
-<small>72 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>82 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

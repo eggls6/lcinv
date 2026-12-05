@@ -31,10 +31,15 @@ python run_hybrid.py [-h] [--designation DESIGNATION] [--location LOCATION]
                      [--cohesion-max PA] [--diameter-km DIAMETER_KM] [--H H]
                      [--albedo ALBEDO] [--size-from-H] [--density DENSITY]
                      [--friction-angle FRICTION_ANGLE]
-                     [--cohesion-softness COHESION_SOFTNESS]
+                     [--cohesion-softness COHESION_SOFTNESS] [--absolute]
+                     [--size-prior SIZE_PRIOR] [--albedo-prior ALBEDO_PRIOR]
+                     [--taxonomy TAXONOMY] [--g-prior G_PRIOR]
+                     [--fink {ztf,lsst,off}] [--fink-pole-prior]
+                     [--calib-sigma CALIB_SIGMA]
+                     [--physpriors-dir PHYSPRIORS_DIR] [--offline]
                      [--device {auto,cpu,gpu}]
                      [--gpu-mem-fraction GPU_MEM_FRACTION] [--gpu-preallocate]
-                     lc
+                     lc [lc ...]
 ```
 
 ```text
@@ -50,7 +55,7 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 
 | Option | Default | Description |
 |---|---|---|
-| `lc` | – | lightcurve file (plain or ADES), the same data as the global run |
+| `lc` | – | lightcurve file(s) (plain, ADES or converted DAMIT), the same data as the global run |
 
 ## Options
 
@@ -123,6 +128,21 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 | `--friction-angle`&nbsp;<code>FRICTION_ANGLE</code> | `90.0` | internal friction angle (deg); 90 = conservative limit (their eq. 24) |
 | `--cohesion-softness`&nbsp;<code>COHESION_SOFTNESS</code> | `0.1` | width of the soft limit in ln(sigma_req / cohesion_max) |
 
+## Absolute photometry and size (--absolute)
+
+| Option | Default | Description |
+|---|---|---|
+| `--absolute` | off | fit absolute magnitudes: H, G1, G2 phase function, colours and calibration offsets, and the diameter and albedo (with a size prior) |
+| `--size-prior`&nbsp;<code>SIZE_PRIOR</code> | `auto` | 'auto' (SsODNet: direct measurements, else thermal IR), 'ir' (thermal IR only), 'direct', 'none', or 'D_KM,SD_LN[,eff\|vol]' (e.g. 1.2,0.15,eff) |
+| `--albedo-prior`&nbsp;<code>ALBEDO_PRIOR</code> | `auto` | 'auto' (taxonomy from SsODNet or --taxonomy, else median 0.15, sd(ln) 0.8) or 'MEDIAN,SD_LN' |
+| `--taxonomy`&nbsp;<code>TAXONOMY</code> | – | taxonomic class/complex (overrides SsODNet), e.g. S, C, Xe |
+| `--g-prior`&nbsp;<code>G_PRIOR</code> | `auto` | 'auto' (Fink if it passes the quality checks, else taxonomy, else broad), 'taxonomy', 'broad' or 'G1,SD1,G2,SD2' |
+| `--fink`&nbsp;<code>FINK</code> | `ztf` | Fink SSOFT for (G1, G2) and colour priors (period never used) One of `ztf`, `lsst`, `off`. |
+| `--fink-pole-prior` | off | add the Fink pole (and its mirror) as a soft prior (off by default) |
+| `--calib-sigma`&nbsp;<code>CALIB_SIGMA</code> | `""` | calibration prior sd overrides per station, e.g. 'X05=0.01,I41=0.05,*=0.2,DAMIT=free' |
+| `--physpriors-dir`&nbsp;<code>PHYSPRIORS_DIR</code> | – | cache folder for SsODNet/Fink answers (default &lt;cache-dir&gt;/physpriors) |
+| `--offline` | off | do not query SsODNet or Fink (cached answers are still used) |
+
 ## JAX device and memory
 
 | Option | Default | Description |
@@ -131,4 +151,4 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 | `--gpu-mem-fraction`&nbsp;<code>GPU_MEM_FRACTION</code> | – | cap the GPU memory fraction per process (sets XLA_PYTHON_CLIENT_MEM_FRACTION) |
 | `--gpu-preallocate` | off | re-enable JAX's default GPU preallocation (off by default) |
 
-<small>55 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>65 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

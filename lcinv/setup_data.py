@@ -1,13 +1,19 @@
 """From a lightcurve file to the arrays every model uses.
 
 `prepare` reads the photometry, obtains the viewing geometry from JPL Horizons (cached),
-applies the light-time correction and reduces the magnitudes to unit distances. The convex,
+applies the light-time correction and reduces the magnitudes to unit distances. Files that carry
+their own geometry (``t_emit`` and asteroid-centric Sun/observer vectors, e.g. converted DAMIT
+lightcurves, `lcinv.damit`) are used without an ephemeris query, and several files can be given
+at once: each is prepared on its own and the results are merged. The convex,
 binary and hybrid models are all built from its dictionary; `subset`, `drop_epochs` and
 `clip_outliers` filter it consistently.
 """
 import numpy as np
 import pandas as pd
 from . import data, ephem
+
+
+GEOM_COLS = ("t_emit", "sun_x", "sun_y", "sun_z", "obs_x", "obs_y", "obs_z")
 
 
 def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=("u",),
@@ -17,8 +23,9 @@ def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=(
 
     Parameters
     ----------
-    lc_path : str
-        Plain lightcurve or ADES file (see `lcinv.data.load_lightcurve`).
+    lc_path : str or list of str
+        Plain lightcurve or ADES file (see `lcinv.data.load_lightcurve`); several files are
+        prepared one by one and merged (`merge`).
     designation : str
         Target designation, packed (``K03Q21N``) or unpacked (``2003 QN21``), or a number.
     location : str, optional
@@ -65,6 +72,12 @@ def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=(
     >>> len(D["t"]), D["bands"]
     (334, ['g', 'i', 'r'])
     """
+    if isinstance(lc_path, (list, tuple)):
+        if len(lc_path) > 1:
+            kw = dict(location=location, cache_dir=cache_dir, drop_bands=drop_bands, refresh=refresh,
+                      ades_opts=ades_opts, observer=observer, step=step, exptime=exptime, obstime=obstime)
+            return merge([prepare(p, designation, **kw) for p in lc_path])
+        lc_path = lc_path[0]
     d = data.load_lightcurve(lc_path, drop_bands=drop_bands, ades_opts=ades_opts)
     ex = pd.to_numeric(d["exptime"], errors="coerce") if "exptime" in d.columns else pd.Series(np.nan, index=d.index)
     if exptime is not None:
@@ -75,6 +88,8 @@ def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=(
     elif obstime != "mid":
         raise ValueError(f"obstime must be 'mid' or 'start', not {obstime!r}")
     jd = d["epoch"].values
+    if all(c in d.columns for c in GEOM_COLS) and d[list(GEOM_COLS)].notna().all().all():
+        return _finish(d, geometry_from_columns(d), jd, None, None, sorted(d["stn"].unique()) if "stn" in d.columns else [])
     if "stn" in d.columns and observer == "station":
         stations = sorted(d["stn"].unique())
     else:
@@ -105,6 +120,45 @@ def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=(
     return _finish(d, g, jd, helio, topo, [s for s in stations if s is not None])
 
 
+def geometry_from_columns(d):
+    """Geometry dictionary (as `lcinv.ephem.geometry`) from the columns of a lightcurve table that
+    carries its own light-time corrected epochs ``t_emit`` and asteroid-centric vectors to the Sun
+    (``sun_x/y/z``) and observer (``obs_x/y/z``), ecliptic J2000, au."""
+    sun = d[["sun_x", "sun_y", "sun_z"]].to_numpy(float)
+    obs = d[["obs_x", "obs_y", "obs_z"]].to_numpy(float)
+    r = np.linalg.norm(sun, axis=1)
+    dl = np.linalg.norm(obs, axis=1)
+    es, eo = sun / r[:, None], obs / dl[:, None]
+    alpha = np.degrees(np.arccos(np.clip(np.sum(es * eo, axis=1), -1, 1)))
+    return dict(t_emit=d["t_emit"].to_numpy(float), e_sun=es, e_obs=eo, r=r, delta=dl, alpha=alpha)
+
+
+def merge(parts):
+    """Merge `prepare` dictionaries of the same target (e.g. ADES survey photometry and DAMIT
+    lightcurves): rows are concatenated and sorted by epoch, band and night indices rebuilt. The
+    Horizons tables of the first part that has them are kept for plotting."""
+    parts = [p for p in parts if len(p["t"])]
+    df = pd.concat([p["df"] for p in parts], ignore_index=True, sort=False)
+    order = np.argsort(df["epoch"].values, kind="stable")
+    out = dict(df=df.iloc[order].reset_index(drop=True))
+    for k in _ROW_KEYS:
+        if k in ("band_idx", "night"):
+            continue
+        out[k] = np.concatenate([np.asarray(p[k]) for p in parts])[order]
+    keys = ("t_emit", "e_sun", "e_obs", "r", "delta", "alpha")
+    out["geo"] = {k: np.concatenate([np.asarray(p["geo"][k]) for p in parts])[order] for k in keys}
+    out["geo_from_file"] = np.concatenate([np.full(len(p["t"]), p.get("helio") is None) for p in parts])[order]
+    bidx, labels = data.band_index(out["df"]["band"].values)
+    out["band_idx"], out["bands"] = bidx, labels
+    out["night"] = data.night_index(out["df"]["epoch"].values)
+    first = next((p for p in parts if p.get("helio") is not None), None)
+    out["helio"] = first["helio"] if first else None
+    out["topo"] = first["topo"] if first else None
+    out["stations"] = sorted({s for p in parts for s in p.get("stations", [])})
+    out["check"] = {k: max(p["check"].get(k, 0.0) for p in parts) for p in parts for k in p["check"]}
+    return out
+
+
 def _finish(d, g, jd, helio, topo, stations):
     bidx, blabels = data.band_index(d["band"].values)
     red = d["mag"].values - 5 * np.log10(g["r"] * g["delta"])
@@ -113,10 +167,10 @@ def _finish(d, g, jd, helio, topo, stations):
                 band_idx=bidx, bands=blabels, alpha=g["alpha"], e_sun=g["e_sun"],
                 e_obs=g["e_obs"], night=data.night_index(jd),
                 check=ephem.check_against_file(g, d), helio=helio, topo=topo,
-                stations=stations)
+                stations=stations, geo_from_file=np.full(len(d), helio is None))
 
 
-_ROW_KEYS = ("t", "mag", "err", "band_idx", "alpha", "e_sun", "e_obs", "night", "exptime")
+_ROW_KEYS = ("t", "mag", "err", "band_idx", "alpha", "e_sun", "e_obs", "night", "exptime", "geo_from_file")
 
 
 def subset(D, keep):
@@ -139,7 +193,8 @@ def subset(D, keep):
     keep = np.asarray(keep, bool)
     out = dict(D)
     for k in _ROW_KEYS:
-        out[k] = np.asarray(D[k])[keep]
+        if k in D:
+            out[k] = np.asarray(D[k])[keep]
     out["df"] = D["df"][keep].reset_index(drop=True)
     out["geo"] = {k: (np.asarray(v)[keep] if np.ndim(v) and len(v) == len(keep) else v)
                   for k, v in D["geo"].items()}
@@ -262,7 +317,41 @@ def plot_geometry(D, jd):
     dict
         As ``D["geo"]``: ``t_emit``, ``e_sun``, ``e_obs``, ``r``, ``delta``, ``alpha``.
     """
-    topo = D["topo"]
-    if isinstance(topo, dict):
-        topo = next(iter(topo.values()))
-    return ephem.geometry(jd, D["helio"], topo)
+    jd = np.asarray(jd, float)
+    topo = D.get("topo")
+    gff = np.asarray(D.get("geo_from_file", np.zeros(len(D["t"]), bool)), bool)
+    if topo is not None and not gff.any():
+        if isinstance(topo, dict):
+            topo = next(iter(topo.values()))
+        return ephem.geometry(jd, D["helio"], topo)
+    # file geometry (or a mix): interpolate the data's own vectors where the nearest point has
+    # file geometry, use Horizons elsewhere
+    ep = np.asarray(D["df"]["epoch"].values, float)
+    o = np.argsort(ep)
+    near = o[np.clip(np.searchsorted(ep[o], jd), 0, len(ep) - 1)]
+    out = _interp_geometry(D, jd)
+    if topo is not None and not gff[near].all():
+        if isinstance(topo, dict):
+            topo = next(iter(topo.values()))
+        m = ~gff[near]
+        gh = ephem.geometry(jd[m], D["helio"], topo)
+        for k in out:
+            out[k][m] = gh[k]
+    return out
+
+
+def _interp_geometry(D, jd):
+    """Geometry at epochs `jd` interpolated linearly from the data points (positions, light time)."""
+    g = D["geo"]
+    ep = np.asarray(D["df"]["epoch"].values, float)
+    o = np.argsort(ep)
+    ep = ep[o]
+    sun = (np.asarray(g["e_sun"]) * np.asarray(g["r"])[:, None])[o]
+    obs = (np.asarray(g["e_obs"]) * np.asarray(g["delta"])[:, None])[o]
+    lt = (ep - np.asarray(g["t_emit"])[o])
+    S = np.stack([np.interp(jd, ep, sun[:, i]) for i in range(3)], 1)
+    Ob = np.stack([np.interp(jd, ep, obs[:, i]) for i in range(3)], 1)
+    r, dl = np.linalg.norm(S, axis=1), np.linalg.norm(Ob, axis=1)
+    es, eo = S / r[:, None], Ob / dl[:, None]
+    return dict(t_emit=jd - np.interp(jd, ep, lt), e_sun=es, e_obs=eo, r=r, delta=dl,
+                alpha=np.degrees(np.arccos(np.clip(np.sum(es * eo, axis=1), -1, 1))))

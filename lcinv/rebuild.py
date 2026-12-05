@@ -75,7 +75,7 @@ def global_run(outdir, **override):
               exptime=D["exptime"], smear_nodes=a.get("smear_nodes"), smear_P_h=P0,
               c_lambert=a.get("c_lambert", 0.1), fit_cl=a.get("fit_cl", False),
               cohesion=cohesion.spec_from_args(a) if a.get("cohesion_max") is not None else None,
-              fit_tau=a.get("fit_tau", False))
+              fit_tau=a.get("fit_tau", False), absolute=a.get("absolute_spec"))
     kw.update(override)
     M = ConvexInversion(D["t"], D["mag"], D["err"], D["band_idx"], D["alpha"], D["e_sun"], D["e_obs"], **kw)
     return D, M, s, R
@@ -150,7 +150,8 @@ def hybrid_run(outdir, lmax=None):
         cl = st.get("cl_prior", [0.3, 2.0])
         M = LocalModel(D, F, lonlat_to_vec(lam, bet), P0, sP, frame=st.get("frame") or "euler",
                        smear_nodes=st.get("smear_nodes"), c_lambert=st.get("c_lambert", 0.1),
-                       fit_cl=st.get("fit_cl", False), ln_cl_prior=(np.log(cl[0]), cl[1]), cohesion=coh)
+                       fit_cl=st.get("fit_cl", False), ln_cl_prior=(np.log(cl[0]), cl[1]), cohesion=coh,
+                       absolute=st.get("absolute_spec"))
         states.append(dict(k=k, name=naming.name(k), model=M, z=z, info=info, path=f))
     return D, grid, states, s
 

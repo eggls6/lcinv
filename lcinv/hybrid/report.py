@@ -140,34 +140,40 @@ def lightcurves(path, D, mode_runs, n_curves=25):
     _style()
     main = max(mode_runs, key=lambda m: m["weight"])
     M = main["model"]
-    nb = M.X.shape[1] - 1
-    eta_ref = np.median(main["der"]["eta"], axis=0)
-    X = np.asarray(M.X)
-    y = np.asarray(M.y) - X @ eta_ref
+    xs_main = main["res"]["x"].reshape(-1, M.ndim)
+    jb = int(np.argmax(main["der"]["loglik"].sum(axis=1)))
+    x_ref, eta_ref = xs_main[jb], np.asarray(main["der"]["eta"][jb])
+    y = np.asarray(M.y) - M.offset_terms(x_ref, D["band_idx"], D["alpha"], eta_ref)
     night = D["night"]
-    nn = night.max() + 1
-    fig, axs = plt.subplots(1, nn, figsize=(2.6 * nn, 3.3), sharey=True)
+    counts = np.bincount(night)
+    show = np.sort(np.argsort(-counts)[:40])
+    nn = len(show)
+    fig, axs = plt.subplots(1, nn, figsize=(2.6 * nn, 3.3), sharey=True, squeeze=False)
+    axs = axs[0]
     jd = D["df"]["epoch"].values
     r_idx = D["bands"].index("r") if "r" in D["bands"] else 0
     rng = np.random.default_rng(3)
-    for k in range(nn):
-        ax = axs[k]
+    for ip, k in enumerate(show):
+        ax = axs[ip]
         m = night == k
         t0 = np.floor(D["t"][m].min() - 0.5) + 0.5
         jd_d = setup_data.dense_epochs(jd[m].min() - 0.01, jd[m].max() + 0.01, M.P0, n_min=250)
         g = setup_data.plot_geometry(D, jd_d)
         texp = float(np.median(D["exptime"])) if np.any(np.asarray(D.get("exptime", [0])) > 0) else None
-        Xd = np.c_[np.eye(nb)[np.full(len(jd_d), r_idx)], g["alpha"]]
+        bi = np.full(len(jd_d), r_idx)
+        ref_off = M.offset_terms(x_ref, bi, g["alpha"], eta_ref)
         for i, mr in enumerate(mode_runs):
             xs = mr["res"]["x"].reshape(-1, mr["model"].ndim)
             pick = rng.choice(len(xs), size=min(n_curves, len(xs)), replace=False)
             for j in pick:
                 L = np.asarray(mr["model"].brightness(xs[j], t=g["t_emit"], e_sun=g["e_sun"], e_obs=g["e_obs"],
                                                       exptime=texp))
-                curve = -2.5 * np.log10(L) + Xd @ mr["der"]["eta"][j] - Xd @ eta_ref
+                curve = -2.5 * np.log10(L) + mr["model"].offset_terms(xs[j], bi, g["alpha"], mr["der"]["eta"][j]) - ref_off
                 ax.plot((g["t_emit"] - t0) * 24, curve, color=MODE_COL[i % 4], lw=0.5, alpha=0.25)
-        for bi, bl in enumerate(D["bands"]):
-            mb = m & (D["band_idx"] == bi)
+        for bj, bl in enumerate(D["bands"]):
+            mb = m & (D["band_idx"] == bj)
+            if not mb.any():
+                continue
             ax.errorbar((D["t"][mb] - t0) * 24, y[mb], yerr=D["err"][mb], fmt="o", ms=2.5,
                         color=BAND_COL.get(bl, INK), lw=0.6, mew=0, label=bl)
         ax.set_xlabel(f"hours after JD {t0:.1f}")

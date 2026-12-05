@@ -96,16 +96,24 @@ def pole_map(path, samples, los_lonlat, weights=None, map_theta=None):
     plt.close(fig)
 
 
-def lightcurves(path, D, nights_curves, map_beta, X):
+def lightcurves(path, D, nights_curves, offsets, X=None, max_panels=40):
     """Per-night data (band offsets + phase term removed with the MAP nuisance values)
-    with posterior predictive model curves."""
+    with posterior predictive model curves.
+
+    `offsets` are the per-point nuisance magnitudes to remove; the older call
+    ``lightcurves(path, D, curves, map_beta, X)`` (offsets ``X @ map_beta``) is still accepted.
+    At most `max_panels` nights are drawn (the best-sampled ones).
+    """
     _style()
     night = D["night"]
-    nn = night.max() + 1
-    fig, axs = plt.subplots(1, nn, figsize=(2.6 * nn, 3.3), sharey=True)
-    y = D["mag"] - X @ map_beta
-    for k in range(nn):
-        ax = axs[k]
+    y = D["mag"] - (np.asarray(offsets) if X is None else X @ offsets)
+    counts = np.bincount(night)
+    show = np.sort(np.argsort(-counts)[:max_panels])
+    nn = len(show)
+    fig, axs = plt.subplots(1, nn, figsize=(2.6 * nn, 3.3), sharey=True, squeeze=False)
+    axs = axs[0]
+    for ip, k in enumerate(show):
+        ax = axs[ip]
         m = night == k
         t0 = np.floor(D["t"][m].min() - 0.5) + 0.5
         for tc, curves in nights_curves[k]:
@@ -113,6 +121,8 @@ def lightcurves(path, D, nights_curves, map_beta, X):
                 ax.plot((tc - t0) * 24, cv, color=MUTE, lw=0.5, alpha=0.35)
         for bi, bl in enumerate(D["bands"]):
             mb = m & (D["band_idx"] == bi)
+            if not mb.any():
+                continue
             ax.errorbar((D["t"][mb] - t0) * 24, y[mb], yerr=D["err"][mb], fmt="o", ms=2.5,
                         color=BAND_COL.get(bl, INK), label=bl, lw=0.6, mew=0)
         ax.set_xlabel(f"hours after JD {t0:.1f}")

@@ -32,6 +32,8 @@ SCRIPTS = [
     ("complexity_scan", "script", "Evidence versus shape resolution (lmax) and prior scale (tau0)"),
     ("export_obj", "script", "Watertight .obj meshes of the posterior shapes"),
     ("make_folded_plots", "script", "Phase-folded lightcurve figures for finished runs"),
+    ("damit_fetch", "script", "Download DAMIT lightcurves and models and convert them for lcinv"),
+    ("compare_damit", "script", "Compare an lcinv result with the DAMIT models"),
     ("make_hybrid_report", "script", "Rebuild all hybrid figures and viewers without resampling"),
     ("make_viewer", "script", "Self-contained interactive 3D shape viewer (HTML)"),
     ("make_uncertainty_viewer", "script", "3D viewer of the shape uncertainty (radius spread)"),

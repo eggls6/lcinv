@@ -123,7 +123,8 @@ def full_commands(outdir, lmaxes, tau0s):
     from lcinv import sampler
     R = sampler.load(os.path.join(outdir, "nested_results.pkl"))
     a = dict(R["args"])
-    p_defaults = vars(run_inversion.parse([a["lc"]]))
+    lcs = [str(x) for x in (a["lc"] if isinstance(a["lc"], (list, tuple)) else [a["lc"]])]
+    p_defaults = vars(run_inversion.parse(lcs))
     cmds = []
     for L in lmaxes:
         for t0 in tau0s or [a["tau0"]]:
@@ -131,8 +132,8 @@ def full_commands(outdir, lmaxes, tau0s):
                 continue
             suffix = f"_lmax{L}" + ("" if abs(t0 - a["tau0"]) < 1e-12 else f"_tau{t0:g}")
             args = dict(a, lmax=L, tau0=t0, outdir=outdir.rstrip("/") + suffix, resume=False, extra_calls=0)
-            cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_inversion.py"),
-                   str(args.pop("lc"))]
+            args.pop("lc")
+            cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_inversion.py"), *lcs]
             for k, v in args.items():
                 if k not in p_defaults or v == p_defaults[k] or v is None:
                     continue

@@ -27,6 +27,13 @@ slope eta are marginalised analytically under a flat prior:
     ln p(y|x) = -1/2 r^T W r - 1/2 sum ln(2 pi sigma_i^2) - 1/2 ln det(X^T W X) + p/2 ln 2 pi,
 with r the residual at the weighted least-squares eta.
 
+Absolute mode (absolute=AbsSpec): x gains the latent (u1, u2) of (G1, G2) after the spin block
+(NSPIN += 2); the band offsets and phase slope become K0 + X gamma - 2.5 log10 Phi(alpha; G1, G2)
+with gamma = (ln D_vol, ln p_V, colours, calibration offsets) marginalised analytically
+(lcinv.absphot), and the brightness is scaled to the volume-equivalent unit sphere and divided by
+the tabulated brightness of the same mesh at a = 0 (unit sphere, same smoothed scattering law),
+so the shape term is 1 for a sphere and the phase darkening is carried by Phi alone.
+
 Limb/terminator: mu -> T softplus(mu / T) with T = 0.005 keeps the likelihood smooth for NUTS.
 
 Exposure smearing (lcinv.smear): with data["exptime"] (s) the facet sum is evaluated at Q
@@ -39,6 +46,7 @@ import jax
 import jax.numpy as jnp
 
 from lcinv import smear
+from lcinv import photometry as ph, absphot
 from lcinv.convex import to_body
 from lcinv.hybrid.rotations import ParallelFrame
 
@@ -112,12 +120,18 @@ class LocalModel:
 
     def __init__(self, data, field, pole0, P0, sP, t_ref=None, c_lambert=0.1, softplus_T=0.005,
                  ln_jit_prior=(np.log(0.015), 1.0), frame="parallel", smear_nodes=None,
-                 fit_cl=False, ln_cl_prior=(np.log(0.3), 2.0), cohesion=None):
+                 fit_cl=False, ln_cl_prior=(np.log(0.3), 2.0), cohesion=None, absolute=None):
+        if absolute is not None and not isinstance(absolute, absphot.AbsSpec):
+            absolute = absphot.AbsSpec.from_dict(absolute)
+        self.abs = absolute
         self.F = field
         self.cohesion = cohesion     # None or dict (lcinv.cohesion.spec_from_args)
         self.k = field.k
         self.fit_cl = bool(fit_cl)
         self.NSPIN = LocalModel.NSPIN + (1 if self.fit_cl else 0)
+        self.iG = self.NSPIN
+        if self.abs is not None:
+            self.NSPIN += 2
         self.cl_mu, self.cl_sd = ln_cl_prior
         self.ndim = self.NSPIN + self.k
         self.t = jnp.asarray(data["t"], float)
@@ -147,8 +161,85 @@ class LocalModel:
         self.cL = c_lambert
         self.T = softplus_T
         self.lj_mu, self.lj_sd = ln_jit_prior
+        if self.abs is not None:
+            self._setup_absolute(np.asarray(data["alpha"], float), np.asarray(data["band_idx"], int))
         self.logdensity = jax.jit(self._logdensity)
         self.grad = jax.jit(jax.grad(self._logdensity))
+
+    # ------------------------------------------------------------------ absolute mode
+    def _scatter_parts_np(self, mu, mu0):
+        sp = lambda m: self.T * np.logaddexp(0.0, m / self.T)
+        mu, mu0 = sp(mu), sp(mu0)
+        p = mu * mu0
+        return p / (mu + mu0), p
+
+    def _setup_absolute(self, alpha, band_idx):
+        spec = self.abs
+        self.Xabs = jnp.asarray(spec.design(band_idx))
+        mu0, prec0 = spec.prior()
+        self.mu0, self.prec0 = jnp.asarray(mu0), jnp.asarray(prec0)
+        self.basis = jnp.asarray(ph.hg1g2_basis(alpha))
+        a0 = jnp.zeros(self.k)
+        _, area0, nrm0 = self.F.mesh(a0)
+        V0 = float(self.F.mass_properties(a0)[0])
+        r2 = (3 * V0 / (4 * np.pi)) ** (2.0 / 3.0)
+        self.sph_table = ph.sphere_table(self._scatter_parts_np, np.asarray(nrm0), np.asarray(area0) / r2)
+        # the mesh is inscribed in the sphere: remove its area deficit from ln(D_eff / D_vol)
+        self.ln_k0 = 0.5 * float(np.log(np.sum(np.asarray(area0)) / (4 * np.pi * r2)))
+        tl, tm = self._sphere_at(alpha)
+        self.TLS, self.TL = jnp.asarray(tl), jnp.asarray(tm)
+        self.G_mu = tuple(float(v) for v in spec.G["mu"])
+        self.G_sd = tuple(float(v) for v in spec.G["sd"])
+        self.size_kind = spec.size.get("kind", "eff")
+        self.pole_prior = spec.info.get("pole_prior")
+        self.p = int(self.Xabs.shape[1])
+
+    def _sphere_at(self, alpha):
+        ag, tl, tm = self.sph_table
+        return np.interp(alpha, ag, tl), np.interp(alpha, ag, tm)
+
+    def G_of(self, x):
+        """(G1, G2) of a parameter vector in absolute mode."""
+        return ph.g_from_u(x[self.iG], x[self.iG + 1], jnp)
+
+    def scale_terms(self, x):
+        """``(R_vol^2, ln(D_eff / D_vol))`` of the shape at x: the volume-equivalent radius squared
+        and the log ratio of the area- to the volume-equivalent diameter (S / 4 as the mean
+        projected area, exact for convex shapes)."""
+        a = self.coeffs(x)
+        V = self.F.mass_properties(a)[0]
+        R2 = (3 * V / (4 * jnp.pi)) ** (2.0 / 3.0)
+        _, area, _ = self.F.mesh(a)
+        return R2, 0.5 * jnp.log(jnp.sum(area) / (4 * jnp.pi * R2)) - self.ln_k0
+
+    def linear_posterior(self, x):
+        """Absolute mode: posterior mean and precision of gamma at x, and ln(D_eff / D_vol)."""
+        L = self.brightness(x)
+        R2, ln_k = self.scale_terms(x)
+        m_shape = -2.5 * jnp.log10(L / R2 / (self.TLS + self.c_l(x) * self.TL))
+        G1, G2 = self.G_of(x)
+        ystar = self.y - m_shape + 2.5 * jnp.log10(ph.hg1g2_phi(self.basis, G1, G2, jnp)) - ph.K0_H
+        mu0 = self.mu0.at[0].add(absphot.size_mean_shift(self.size_kind, "vol", ln_k))
+        gamma, A, _, _, _ = absphot.gls(jnp, self.Xabs, ystar, self.e2 + jnp.exp(2 * x[3]), mu0, self.prec0)
+        return gamma, A, ln_k
+
+    def offset_terms(self, x, band_idx, alpha, eta):
+        """Terms added to ``-2.5 log10 L`` (L = `brightness`) to give the model magnitude:
+        ``X eta`` (relative mode) or, in absolute mode, the volume and sphere normalisation, the
+        phase function and ``K0 + X gamma``."""
+        band_idx = np.atleast_1d(np.asarray(band_idx, int))
+        alpha = np.broadcast_to(np.asarray(alpha, float), band_idx.shape)
+        if self.abs is None:
+            nb = self.X.shape[1] - 1
+            return np.c_[np.eye(nb)[band_idx], alpha] @ np.asarray(eta)
+        x = jnp.asarray(x, float)
+        R2, _ = self.scale_terms(x)
+        tl, tm = self._sphere_at(alpha)
+        Lsph = tl + float(self.c_l(x)) * tm
+        G1, G2 = ph.g_from_u(float(x[self.iG]), float(x[self.iG + 1]))
+        phase = -2.5 * np.log10(ph.hg1g2_phi(ph.hg1g2_basis(alpha), G1, G2))
+        return (2.5 * np.log10(float(R2) * Lsph) + phase + ph.K0_H
+                + self.abs.design(band_idx) @ np.asarray(eta))
 
     # ------------------------------------------------------------------ unpacking
     def pole_vector(self, x):
@@ -221,6 +312,17 @@ class LocalModel:
         """Pointwise log-likelihood (at the profiled eta) and the marginalisation correction."""
         sig2 = self.e2 + jnp.exp(2 * x[3])
         L = self.brightness(x)
+        if self.abs is not None:
+            R2, ln_k = self.scale_terms(x)
+            m_shape = -2.5 * jnp.log10(L / R2 / (self.TLS + self.c_l(x) * self.TL))
+            G1, G2 = self.G_of(x)
+            m_phase = -2.5 * jnp.log10(ph.hg1g2_phi(self.basis, G1, G2, jnp))
+            ystar = self.y - m_shape - m_phase - ph.K0_H
+            mu0 = self.mu0.at[0].add(absphot.size_mean_shift(self.size_kind, "vol", ln_k))
+            gamma, A, nll, corr, r = absphot.gls(jnp, self.Xabs, ystar, sig2, mu0, self.prec0)
+            point = -0.5 * (r ** 2 / sig2 + jnp.log(2 * jnp.pi * sig2))
+            d = gamma - mu0
+            return point, corr - 0.5 * jnp.sum(self.prec0 * d * d), gamma, r
         ystar = self.y + 2.5 * jnp.log10(L)
         eta, A = self._gls(ystar, sig2)
         r = ystar - self.X @ eta
@@ -239,6 +341,12 @@ class LocalModel:
         lp += self.F.hyper_logprior(x[4], x[5])
         if self.fit_cl:
             lp += -0.5 * ((x[6] - self.cl_mu) / self.cl_sd) ** 2 - jnp.log(self.cl_sd * jnp.sqrt(2 * jnp.pi))
+        if self.abs is not None:
+            lp += ph.g_logprior_u(x[self.iG], x[self.iG + 1], self.G_mu, self.G_sd, jnp)
+            if self.pole_prior:
+                from lcinv.physpriors import pole_logprior
+                lam, bet, _ = self.spin(x)
+                lp += pole_logprior(lam, bet, self.pole_prior, jnp)
         z = x[self.NSPIN:]
         lp += -0.5 * jnp.sum(z ** 2) - 0.5 * self.k * jnp.log(2 * jnp.pi)
         return lp
@@ -282,9 +390,15 @@ class LocalModel:
         H_tot = -np.asarray(jax.hessian(self._logdensity)(x))
         p_all = fitstats.effective_block(H_lik, H_tot)
         n_spin = 3 + (1 if self.fit_cl else 0)
-        p_eff = max(p_all - 1.0, 0.0) + self.p
+        n_lin = self.p
+        if self.abs is not None:      # data-constrained part of the linear block
+            sig2 = np.asarray(self.e2 + jnp.exp(2 * x[3]))
+            XtWX = np.asarray(self.Xabs.T / sig2) @ np.asarray(self.Xabs)
+            mu0, prec0 = self.abs.prior()
+            n_lin = float(np.trace(XtWX @ np.linalg.inv(XtWX + np.diag(prec0))))
+        p_eff = max(p_all - 1.0, 0.0) + n_lin
         q = fitstats.quality(np.asarray(r), np.sqrt(np.asarray(self.e2)), float(np.exp(x[3])), p_eff,
-                             n_spin + self.p + self.k + 2, n_spin, self.p)
+                             n_spin + self.p + self.k + 2, n_spin, int(round(n_lin)))
         q["k_shape"] = int(self.k)
         q["lmax"] = int(self.F.g.lmax)
         q["offset_marginalisation_term"] = float(corr)
@@ -307,6 +421,8 @@ class LocalModel:
             x[3], x[4], x[5] = np.log(0.015), ln_sigma, ln_ell
             if self.fit_cl:
                 x[6] = np.log(c_l0) if c_l0 else self.cl_mu
+            if self.abs is not None:
+                x[self.iG:self.iG + 2] = ph.u_from_g(*self.G_mu)
             x[self.NSPIN + i22] = -amp * np.cos(2 * psi) / tau[i22]
             x[self.NSPIN + i2m2] = -amp * np.sin(2 * psi) / tau[i2m2]
             xs.append(x)

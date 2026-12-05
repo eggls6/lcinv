@@ -133,3 +133,15 @@ def write_obj(path, verts, faces, comment=""):
 def dimensions(verts):
     """Extents of a vertex set along body x, y and z (z = spin axis)."""
     return verts.max(axis=0) - verts.min(axis=0)
+
+
+def volume(verts, faces):
+    """Volume of a closed, outward-oriented triangle mesh (divergence theorem)."""
+    p = verts[faces]
+    return float(abs(np.sum(np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2]))) / 6.0))
+
+
+def surface_area(verts, faces):
+    """Surface area of a triangle mesh."""
+    p = verts[faces]
+    return float(0.5 * np.sum(np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1)))

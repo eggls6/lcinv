@@ -16,23 +16,8 @@ import numpy as np
 
 def global_folded(outdir, n_draws=30, seed=7):
     """Rebuild fig_folded_lightcurve.png of a global run from its results folder."""
-    from lcinv import ades, folding, sampler
-    from lcinv.convex import ConvexInversion
-    from lcinv.setup_data import prepare, drop_epochs
-    s = json.load(open(os.path.join(outdir, "summary.json")))
-    R = sampler.load(os.path.join(outdir, "nested_results.pkl"))
-    a = R["args"]
-    D = prepare(a["lc"], a["designation"], location=a.get("location", "X05"), cache_dir=a.get("cache_dir", "data"),
-                drop_bands=tuple(b for b in str(a.get("drop_bands", "u")).split(",") if b), ades_opts=ades.opts_from_args(a),
-                observer=a.get("observer", "station"), **ades.timing_from_args(a))
-    D = drop_epochs(D, s.get("clipped_epochs", []))
-    P0 = s["priors"]["period"][1]
-    M = ConvexInversion(D["t"], D["mag"], D["err"], D["band_idx"], D["alpha"], D["e_sun"], D["e_obs"],
-                        lmax=a["lmax"], nfacets=a["nfacets"], n_inner=a["n_inner"], n_starts=a["n_starts"],
-                        n_stage1=a["n_stage1"], tau0=a["tau0"], ab_prior=tuple(s["priors"]["ab"]),
-                        bc_prior=tuple(s["priors"]["bc"]), exptime=D["exptime"],
-                        smear_nodes=a.get("smear_nodes"), smear_P_h=P0,
-                        c_lambert=a.get("c_lambert", 0.1), fit_cl=a.get("fit_cl", False))
+    from lcinv import folding, rebuild
+    D, M, s, R = rebuild.global_run(outdir)
     th = np.array(s["max_likelihood"]["theta"], float)
     o = M.loglike_jit(th)
     ens = R["ensemble"]

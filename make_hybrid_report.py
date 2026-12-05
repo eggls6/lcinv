@@ -88,7 +88,8 @@ def main():
         M = LocalModel(D, RadiusField(grid), lonlat_to_vec(lam, bet), P0, sP, frame=st.get("frame") or "euler",
                        smear_nodes=st.get("smear_nodes"), c_lambert=st.get("c_lambert", 0.1),
                        fit_cl=st.get("fit_cl", False),
-                       ln_cl_prior=(np.log(st.get("cl_prior", [0.3, 2.0])[0]), st.get("cl_prior", [0.3, 2.0])[1]))
+                       ln_cl_prior=(np.log(st.get("cl_prior", [0.3, 2.0])[0]), st.get("cl_prior", [0.3, 2.0])[1]),
+                       absolute=st.get("absolute_spec"))
         w = np.nan
         if summ:
             w = naming.state_info(summ, idx).get("weight_local_laplace", np.nan)
