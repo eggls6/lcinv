@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.6
+
+### Added
+
+- Fast period search: `--period-method grouped` (default) eliminates the per-group offsets of
+  the multiband Fourier fit exactly (group-centred columns) and evaluates trial periods in
+  batches (`lcinv.period.GroupedFourier`, `lcinv.period.chi2_scan`). Same chi2 as before to
+  1e-14; about 140 times faster with 25,000 points in 450 groups (5 ms instead of 0.7 s per
+  trial period on 2 CPU cores). The amplitude bootstrap uses it too.
+- `--period-method full` keeps the original fit of every offset at every trial period.
+- `--period-device {cpu,gpu}` (default `cpu`): NumPy on the CPU or JAX on the GPU in double
+  precision. With `gpu` the main process sees the GPU even with `--device cpu`. Both options in
+  `run_inversion.py` and `run_target.py`; `periodogram`, `refine_period`, `refine_period_auto`
+  and `amplitude` take `method=` and `device=`.
+
+### Documentation
+
+- Period search: speed, methods and devices; performance page and single-target guide.
+
 ## 0.3.5
 
 ### Added

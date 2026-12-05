@@ -61,6 +61,10 @@ def parse(argv=None):
     g.add_argument("--complexity", action="store_true", help="also scan the shape complexity")
     g.add_argument("--npool", type=int, default=2, help="likelihood workers of the global run")
     g.add_argument("--device", default="cpu", choices=["cpu", "gpu"])
+    g.add_argument("--period-method", choices=["grouped", "full"], default="grouped",
+                   help="period search: offsets eliminated per group (fast) or fitted at every trial period")
+    g.add_argument("--period-device", choices=["cpu", "gpu"], default="cpu",
+                   help="period search on the CPU (NumPy) or the GPU (JAX)")
     g.add_argument("--linear-solver", choices=["grouped", "dense"], default="grouped",
                    help="marginalisation of offsets, colours, size and albedo (dense: full normal equations, "
                         "the slow reference).")
@@ -134,6 +138,11 @@ def main(argv=None):
     common = a.common_args
     if a.linear_solver != "grouped":
         common = f"--linear-solver {a.linear_solver} " + common
+    inv_extra = ""
+    if a.period_method != "grouped":
+        inv_extra += f" --period-method {a.period_method}"
+    if a.period_device != "cpu":
+        inv_extra += f" --period-device {a.period_device}"
     if a.stations:
         common = f"--stations {shlex.quote(a.stations)} " + common
     if a.absolute:
@@ -147,7 +156,7 @@ def main(argv=None):
                        window=a.window, blind_search=True, download=False, damit=a.damit,
                        damit_dir=ddir, absolute=a.absolute, hybrid=a.hybrid, binary=a.binary,
                        complexity=a.complexity, npool=a.npool, device=a.device, common_args=common,
-                       inversion_args=a.inversion_args, hybrid_args=a.hybrid_args, timeout_h=a.timeout_h,
+                       inversion_args=(a.inversion_args + inv_extra).strip(), hybrid_args=a.hybrid_args, timeout_h=a.timeout_h,
                        quiet=a.quiet, progress_interval=a.progress_interval,
                        refresh_data=False, force=a.force, dry_run=a.dry_run,
                        sbdb_dir=os.path.join(a.data_dir, "sbdb"))

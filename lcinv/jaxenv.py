@@ -55,6 +55,8 @@ def early_setup(argv=None, host_devices_flag="--chains", default_host_devices=1)
     from argv and configure JAX before it is imported."""
     argv = sys.argv if argv is None else argv
     device = _argval(argv, "--device", "auto")
+    if device == "cpu" and _argval(argv, "--period-device", "cpu") == "gpu":
+        device = "auto"         # the period search needs to see the GPU; workers keep --worker-device
     frac = _argval(argv, "--gpu-mem-fraction", None)
     prealloc = "--gpu-preallocate" in argv
     nhost = _argval(argv, host_devices_flag, default_host_devices) if host_devices_flag else None

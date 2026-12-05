@@ -6,8 +6,9 @@
 python run_inversion.py [-h] [--designation DESIGNATION] [--location LOCATION]
                         [--cache-dir CACHE_DIR] [--outdir OUTDIR]
                         [--drop-bands DROP_BANDS] [--pmin PMIN] [--pmax PMAX]
-                        [--harmonics HARMONICS] [--sys-err SYS_ERR]
-                        [--clip-sigma CLIP_SIGMA]
+                        [--period-method {grouped,full}]
+                        [--period-device {cpu,gpu}] [--harmonics HARMONICS]
+                        [--sys-err SYS_ERR] [--clip-sigma CLIP_SIGMA]
                         [--period-prior {gaussian,uniform}] [--period PERIOD]
                         [--period-sigma PERIOD_SIGMA]
                         [--period-nsig PERIOD_NSIG] [--search-window W]
@@ -88,6 +89,8 @@ Steps
 | `--drop-bands`&nbsp;<code>DROP_BANDS</code> | `u` | comma-separated bands to remove before fitting (empty string keeps all) |
 | `--pmin`&nbsp;<code>PMIN</code> | `2.0` | shortest rotation period accepted [h]; the periodogram starts at min(1 h, --pmin), and a deeper minimum below --pmin triggers a warning |
 | `--pmax`&nbsp;<code>PMAX</code> | `30.0` | max rotation period searched [h] |
+| `--period-method`&nbsp;<code>PERIOD_METHOD</code> | `grouped` | period search: 'grouped' eliminates the group offsets and evaluates trial periods in batches (fast, default); 'full' fits every offset at every trial period (the method before 0.3.6; same chi2, slow with many station/band groups). One of `grouped`, `full`. |
+| `--period-device`&nbsp;<code>PERIOD_DEVICE</code> | `cpu` | where the grouped period search runs: NumPy on the CPU (default) or JAX on the GPU (double precision). With gpu, the main process sees the GPU even with --device cpu; the likelihood workers keep --worker-device. One of `cpu`, `gpu`. |
 | `--harmonics`&nbsp;<code>HARMONICS</code> | `6` | Fourier harmonics K of the period search (rotation frequency as fundamental) |
 | `--sys-err`&nbsp;<code>SYS_ERR</code> | `0.015` | error floor for period search [mag] |
 | `--clip-sigma`&nbsp;<code>CLIP_SIGMA</code> | `5.0` | drop points beyond this many robust sigma from the Fourier fit (0 = off) |
@@ -189,4 +192,4 @@ Steps
 | `--worker-device`&nbsp;<code>WORKER_DEVICE</code> | `cpu` | JAX platform of the likelihood pool workers (default cpu; with gpu, all workers share one GPU without preallocation) One of `cpu`, `gpu`, `auto`. |
 | `--worker-threads`&nbsp;<code>WORKER_THREADS</code> | `1` | threads per CPU pool worker (default 1; npool x threads should not exceed the number of physical cores) |
 
-<small>83 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>85 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

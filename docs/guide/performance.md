@@ -4,7 +4,7 @@
 
 | Stage | Cost driver | Typical |
 |---|---|---|
-| period search | NumPy least squares per trial period | seconds (single apparition) |
+| period search | least squares per trial period ([Speed](period-search.md#speed-cpu-and-gpu)) | seconds (single apparition); 15 min for ±5 % around a period with 25,000 points over 40 years |
 | global layer | likelihood calls × (shape optimisation + Laplace step) | ~20 calls/s per core for 334 points; 4,000–60,000 calls |
 | hybrid layer | NUTS gradients, 60–130 leapfrog steps per iteration | ~10 ms per gradient (16 × 32 mesh) |
 
@@ -48,6 +48,8 @@ JAX 0.12.0.1 backend=cpu devices=1 [cpu] preallocate=false
   quickly; `--nlive 400 --dlogz 0.1` gives publication-grade results.
 - Interrupted or limited runs are not lost: `--resume --extra-calls N` continues from the
   checkpoint.
+- The period search runs with `--period-method grouped` by default; `--period-device gpu` moves
+  it to the GPU ([Period search](period-search.md#speed-cpu-and-gpu)).
 - Multi-apparition data: restrict the period search with `--search-window`
   ([Period search](period-search.md#data-spanning-several-apparitions)).
 

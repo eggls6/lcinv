@@ -23,7 +23,9 @@ python run_target.py 3200 --stations X05,T08 --period-source search
    models, the SsODNet spin solutions, or the JPL SBDB (LCDB). It is searched within
    ±`--window` (5 %). Without a literature period, or with `--period-source search`, the full
    period search of `run_inversion.py` (`--pmin` to `--pmax`) is used. `--period-h` sets the
-   centre directly.
+   centre directly. With all MPC photometry the search can take a while: `--period-device gpu`
+   runs it on the GPU, and a DAMIT or SsODNet period allows a much narrower window such as
+   `--window 0.002` ([Period search speed](period-search.md#speed-cpu-and-gpu)).
 4. **Absolute photometry** (on by default; `--relative` switches it off): H, G1, G2, the diameter
    and the albedo, with size priors from SsODNet (direct, else thermal-infrared diameters) and
    taxonomy and Fink priors (see [Absolute photometry, size and albedo](absolute.md)).

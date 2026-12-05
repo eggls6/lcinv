@@ -2,8 +2,9 @@
 
 Before any shape is fitted, `run_inversion.py` searches the rotation period with a multiband
 Fourier series. The result sets the period prior of the nested sampling, the amplitude, the
-lower bound on \(a/b\) and the outlier clipping. The search is pure NumPy (`lcinv.period`) and
-takes seconds for single-apparition data.
+lower bound on \(a/b\) and the outlier clipping. The search (`lcinv.period`) takes seconds for
+single-apparition data; for all MPC photometry of a numbered asteroid see
+[Speed](#speed-cpu-and-gpu).
 
 ## The model
 
@@ -95,12 +96,41 @@ The width is the bootstrap error combined with `--ab-model-err` (0.05 in \(\ln a
 non-ellipsoidal shapes and scattering; `--ab` and `--ab-sigma` override value and width.
 `--bc-prior lower` (default, \(b/c \ge 1\)) asks for rotation about the shortest axis.
 
+## Speed: CPU and GPU
+
+Each trial period needs a weighted least-squares fit with one offset per photometric group. With
+all MPC photometry that means hundreds of offsets on tens of thousands of points, at hundreds of
+thousands of trial periods. Two methods give the same \(\chi^2\) (to \(10^{-14}\)):
+
+| `--period-method` | Method | 25,000 points, 450 groups |
+|---|---|---|
+| `grouped` (default) | the offsets are eliminated exactly by centring the data and the slope and Fourier columns on their weighted mean within each group; only the \(1 + 2K\) remaining coefficients are fitted, for batches of trial periods at once | 5 ms per trial period |
+| `full` | one least-squares fit with every offset per trial period (the method before 0.3.6) | 0.7 s per trial period |
+
+The times are from a 2-core CPU. A \(\pm 5\,\%\) window around a 5.7 h period over 40 years of
+data has about 190,000 trial periods: 15 minutes with `grouped`, 37 hours with `full`.
+
+`--period-device gpu` runs the grouped batches with JAX on the GPU, in double precision (the
+rotational phase of decades of data needs it); `cpu` (default) uses NumPy. With `gpu` the main
+process of `run_inversion.py` sees the GPU even with `--device cpu`, while the likelihood
+workers keep `--worker-device`. Without a usable GPU, JAX runs the batches on the CPU and prints
+a warning. Both options are also options of `run_target.py`:
+
+```bash
+python run_target.py 45 --period-device gpu
+python run_target.py 45 --period-method full        # the original fit, e.g. for comparison
+```
+
+The other way to save time is to search less: a narrow `--window` around a precise literature
+period (`run_target.py`), or `--search-window` with `--period` (below).
+
 ## Data spanning several apparitions
 
 Over a baseline of \(N = T/P\) rotations, periods \(P^2/T\) apart differ by exactly one rotation
 and fit the data almost equally well. For decades of data that is \(\sim 10^{-4}\) h, so:
 
-- the coarse grid has \(\sim 10^{7}\) trial periods, each a full least-squares fit (hours), and
+- a full search from 2 to 30 h has \(\sim 10^{7}\) trial periods (hours even with the grouped
+  method), and
 - a single Fourier series cannot follow a lightcurve whose shape changes between apparitions.
 
 Give the period instead, restrict the search to a window around it, and switch off what depends

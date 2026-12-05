@@ -9,6 +9,8 @@ python run_target.py [-h] [--outroot OUTROOT] [--data-dir DATA_DIR]
                      [--period-source {auto,damit,ssodnet,sbdb,search}]
                      [--window WINDOW] [--relative] [--hybrid] [--binary]
                      [--complexity] [--npool NPOOL] [--device {cpu,gpu}]
+                     [--period-method {grouped,full}]
+                     [--period-device {cpu,gpu}]
                      [--linear-solver {grouped,dense}]
                      [--common-args COMMON_ARGS]
                      [--inversion-args INVERSION_ARGS]
@@ -87,6 +89,8 @@ Re-running continues where it stopped (finished stages are skipped); --force rer
 | `--complexity` | off | also scan the shape complexity |
 | `--npool`&nbsp;<code>NPOOL</code> | `2` | likelihood workers of the global run |
 | `--device`&nbsp;<code>DEVICE</code> | `cpu` | One of `cpu`, `gpu`. |
+| `--period-method`&nbsp;<code>PERIOD_METHOD</code> | `grouped` | period search: offsets eliminated per group (fast) or fitted at every trial period One of `grouped`, `full`. |
+| `--period-device`&nbsp;<code>PERIOD_DEVICE</code> | `cpu` | period search on the CPU (NumPy) or the GPU (JAX) One of `cpu`, `gpu`. |
 | `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of offsets, colours, size and albedo (dense: full normal equations, the slow reference). One of `grouped`, `dense`. |
 | `--common-args`&nbsp;<code>COMMON_ARGS</code> | `""` | extra options for run_inversion.py and run_hybrid.py, e.g. "--size-prior ir" |
 | `--inversion-args`&nbsp;<code>INVERSION_ARGS</code> | `""` | extra options for run_inversion.py, e.g. "--nlive 300" |
@@ -100,4 +104,4 @@ Re-running continues where it stopped (finished stages are skipped); --force rer
 | `--quiet` | off | no progress output: only the outcome of each target and the summary (the full output is always in &lt;outroot&gt;/&lt;target&gt;/pipeline.log) |
 | `--progress-interval`&nbsp;<code>S</code> | `300.0` | when the output is not a terminal (log file, nohup, --jobs &gt; 1): print the status at most every S seconds within a stage |
 
-<small>25 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>27 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

@@ -61,6 +61,14 @@ def parse(argv=None):
                         "--pmin), and a deeper minimum below --pmin triggers a warning")
     p.add_argument("--pmax", type=float, default=30.0,
                    help="max rotation period searched [h]")
+    p.add_argument("--period-method", choices=["grouped", "full"], default="grouped",
+                   help="period search: 'grouped' eliminates the group offsets and evaluates trial periods "
+                        "in batches (fast, default); 'full' fits every offset at every trial period "
+                        "(the method before 0.3.6; same chi2, slow with many station/band groups).")
+    p.add_argument("--period-device", choices=["cpu", "gpu"], default="cpu",
+                   help="where the grouped period search runs: NumPy on the CPU (default) or JAX on the "
+                        "GPU (double precision). With gpu, the main process sees the GPU even with "
+                        "--device cpu; the likelihood workers keep --worker-device.")
     p.add_argument("--harmonics", type=int, default=6,
                    help="Fourier harmonics K of the period search (rotation frequency as fundamental)")
     p.add_argument("--sys-err", type=float, default=0.015, help="error floor for period search [mag]")
@@ -220,11 +228,13 @@ def main():
             lo, hi = min(1.0, a.pmin), a.pmax
         P, chi2, nu = per.periodogram(D["t"], D["mag"], sig, D["band_idx"], D["alpha"],
                                       lo, hi, K=a.harmonics, oversample=5,
-                                      exptime=D["exptime"])
+                                      exptime=D["exptime"], method=a.period_method,
+                                      device=a.period_device)
         sel = (P >= a.pmin) if not a.search_window else np.ones(P.shape, bool)
         P_best = per.local_minima(P[sel], chi2[sel], n=6)[0][0]
         ref = per.refine_period_auto(D["t"], D["mag"], sig, D["band_idx"], D["alpha"], P_best,
-                                     K=a.harmonics, window=a.search_window, exptime=D["exptime"])
+                                     K=a.harmonics, window=a.search_window, exptime=D["exptime"],
+                                     method=a.period_method, device=a.period_device)
         return sig, P, chi2, nu, ref
 
     progress.emit("period search")
@@ -241,7 +251,7 @@ def main():
             D = setup_data.subset(D, keep)
             sig, P, chi2, nu, ref = search(D)
     amp, amp_err = per.amplitude(D["t"], D["mag"], sig, D["band_idx"], D["alpha"], ref["P"], K=a.harmonics,
-                                 exptime=D["exptime"])
+                                 exptime=D["exptime"], method=a.period_method)
     abp = per.ab_prior_from_amplitude(amp, amp_err, float(np.mean(D["alpha"])), m_slope=a.amp_phase_slope)
     plots.periodogram(os.path.join(a.outdir, "fig_periodogram.png"), P, chi2, nu, ref,
                       per.local_minima(P, chi2, n=6))

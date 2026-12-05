@@ -10,11 +10,25 @@ Exposure smearing: with per-row exposure times T_i (s), harmonic k of row i is m
 sinc(k w T_i / 2), the exact effect of averaging a sinusoid over the exposure. The fitted
 coefficients then describe the un-smeared lightcurve (magnitude averaging; accurate to second
 order in the amplitude, ample for period search).
+
+Two ways of computing chi2(P) give the same values (`PERIOD_METHODS`):
+
+``grouped`` (default)
+    The offsets ``o_band`` are eliminated exactly: the data and the slope and Fourier columns are
+    centred on their weighted mean within each group, and only the ``1 + 2K`` remaining
+    coefficients are fitted (`GroupedFourier`). Trial periods are evaluated in batches, with
+    NumPy on the CPU or with JAX on a GPU (``device='gpu'``, double precision). The cost per
+    trial is O(N K^2) instead of O(N (n_groups + 2K)^2).
+``full``
+    One least-squares fit with every offset per trial period (`fit_fourier`), as before 0.3.6.
 """
 import numpy as np
 from scipy.special import ndtri
 
 from lcinv import smear
+
+PERIOD_METHODS = ("grouped", "full")
+PERIOD_DEVICES = ("cpu", "gpu")
 
 
 def _design(t, band_idx, nb, alpha, P_h, K, t0, exptime=None):
@@ -105,8 +119,244 @@ def fourier_curve(x, nb, K, phase):
     return y
 
 
+class GroupedFourier:
+    """Multiband Fourier chi-square on many trial periods, with the group offsets eliminated.
+
+    Writing the model as ``m = o_g + X beta`` with ``X = [alpha, cos(k w t), sin(k w t)]`` and
+    free offsets ``o_g``, the least-squares offsets are ``o_g = ybar_g - Xbar_g beta`` (weighted
+    group means), so ``beta`` solves the normal equations of the group-centred columns and
+
+        chi2 = sum W yc^2 - rho^T A^+ rho,   A = Xc^T W Xc,  rho = Xc^T W yc.
+
+    This is the within-group regression of `lcinv.absphot.offsets_and_slope` with 1 + 2K columns,
+    and it gives the same chi2 as `fit_fourier` with every offset. The columns are centred in two
+    passes (no cancellation), and ``A^+`` is a pseudo-inverse, so degenerate columns (e.g. a phase
+    angle that does not vary within any group) behave as in `fit_fourier`.
+
+    Parameters
+    ----------
+    t, mag, sig, band_idx, alpha
+        Data as in `fit_fourier`.
+    K : int
+        Number of harmonics.
+    t0 : float, optional
+        Phase reference [JD]; default the mean epoch.
+    exptime : float or ndarray, optional
+        Exposure times [s].
+    device : {'cpu', 'gpu'}
+        NumPy on the CPU, or JAX on the default accelerator (double precision: the rotational
+        phase of decades of data needs it).
+    batch : int, optional
+        Trial periods per batch; default from `mem_mb`.
+    mem_mb : float, optional
+        Memory budget per batch [MB]; default 256 on the CPU, 1024 on the GPU.
+    """
+
+    def __init__(self, t, mag, sig, band_idx, alpha, K=6, t0=None, exptime=None, device="cpu",
+                 batch=None, mem_mb=None):
+        if device not in PERIOD_DEVICES:
+            raise ValueError(f"device must be one of {PERIOD_DEVICES}, not {device!r}")
+        g = np.asarray(band_idx, int)
+        self.G = int(g.max()) + 1
+        self.order = np.argsort(g, kind="stable")          # points sorted by group: contiguous segments
+        o = self.order
+        self.t = np.asarray(t, float)[o]
+        self.y = np.asarray(mag, float)[o]
+        self.W = 1.0 / np.asarray(sig, float)[o] ** 2
+        self.g = g[o]
+        self.alpha = np.asarray(alpha, float)[o]
+        self.K, self.device = int(K), device
+        self.t0 = float(np.mean(self.t)) if t0 is None else float(t0)
+        self.N = len(self.t)
+        if exptime is not None:
+            exptime = np.broadcast_to(np.nan_to_num(np.asarray(exptime, float)), (self.N,))
+            if not np.any(exptime > 0):
+                exptime = None
+        self.exptime = None if exptime is None else np.array(exptime)[o]
+        self.present, self.starts, self.counts = np.unique(self.g, return_index=True, return_counts=True)
+        self.wseg = np.add.reduceat(self.W, self.starts)
+        wg = np.bincount(self.g, self.W, self.G)
+        self.wg = np.where(wg > 0, wg, 1.0)
+        self.yc = self._centre_np(self.y[None])[0]
+        self.yWy = float(np.sum(self.W * self.yc ** 2))
+        self.p = 1 + 2 * self.K
+        self.npar = self.G + self.p
+        mem_mb = (1024.0 if device == "gpu" else 256.0) if mem_mb is None else float(mem_mb)
+        self.batch = int(batch) if batch else max(1, int(mem_mb * 2 ** 20 / (8.0 * 3 * self.p * self.N)))
+        self._jfun = None
+
+    def _centre_np(self, X):
+        """Subtract the weighted group mean along the last axis (points sorted by group)."""
+        mu = np.add.reduceat(X * self.W, self.starts, axis=-1) / self.wseg
+        return X - np.repeat(mu, self.counts, axis=-1)
+
+    def _columns_np(self, P):
+        """Uncentred columns [alpha, a_k cos, a_k sin] for periods P, shape (B, p, N)."""
+        ph = (2 * np.pi * 24.0 / P)[:, None] * (self.t - self.t0)[None, :]
+        c1, s1 = np.cos(ph), np.sin(ph)
+        X = np.empty((len(P), self.p, self.N))
+        X[:, 0] = self.alpha
+        ck, sk = c1, s1
+        for k in range(1, self.K + 1):
+            if k > 1:
+                ck, sk = ck * c1 - sk * s1, sk * c1 + ck * s1
+            if self.exptime is not None:
+                att = np.sinc(k * self.exptime[None, :] / (P[:, None] * 3600.0))
+                X[:, 2 * k - 1], X[:, 2 * k] = ck * att, sk * att
+            else:
+                X[:, 2 * k - 1], X[:, 2 * k] = ck, sk
+        return X
+
+    @staticmethod
+    def _solve_np(A, r):
+        """``A^+ r`` for a batch of small symmetric matrices (pseudo-inverse, like lstsq)."""
+        lam, V = np.linalg.eigh(A)
+        tol = lam.max(axis=-1, keepdims=True) * A.shape[-1] * np.finfo(float).eps
+        inv = np.where(lam > tol, 1.0 / np.where(lam > tol, lam, 1.0), 0.0)
+        return np.einsum("bij,bj,bkj,bk->bi", V, inv, V, r)
+
+    def _chi2_np(self, P):
+        Xc = self._centre_np(self._columns_np(P))
+        XW = Xc * self.W
+        A = np.matmul(XW, Xc.transpose(0, 2, 1))
+        r = XW @ self.yc
+        beta = self._solve_np(A, r)
+        return self.yWy - np.einsum("bp,bp->b", beta, r)
+
+    def _jax_function(self):
+        import jax
+        jax.config.update("jax_enable_x64", True)
+        import jax.numpy as jnp
+        try:
+            gpus = jax.devices("gpu")
+        except RuntimeError:
+            gpus = []
+        if not gpus:
+            import warnings
+            warnings.warn("period search: no GPU visible to JAX (is a CUDA build of JAX installed?); "
+                          "running the batches with JAX on the CPU")
+        self._jdev = gpus[0] if gpus else jax.devices("cpu")[0]
+        put = lambda v: jax.device_put(np.asarray(v), self._jdev)  # noqa: E731
+        t = put(self.t - self.t0)
+        W = put(self.W)
+        g = put(self.g)
+        wg = put(self.wg)
+        yc = put(self.yc)
+        alpha = put(self.alpha)
+        ex = None if self.exptime is None else put(self.exptime)
+        K, G, p, yWy = self.K, self.G, self.p, self.yWy
+
+        def chi2(P):
+            B = P.shape[0]
+            ph = (2 * jnp.pi * 24.0 / P)[:, None] * t[None, :]
+            c1, s1 = jnp.cos(ph), jnp.sin(ph)
+            cols = [jnp.broadcast_to(alpha, ph.shape)]
+            ck, sk = c1, s1
+            for k in range(1, K + 1):
+                if k > 1:
+                    ck, sk = ck * c1 - sk * s1, sk * c1 + ck * s1
+                if ex is not None:
+                    att = jnp.sinc(k * ex[None, :] / (P[:, None] * 3600.0))
+                    cols += [ck * att, sk * att]
+                else:
+                    cols += [ck, sk]
+            X = jnp.stack(cols, axis=1)                                   # B, p, N
+            sums = jax.ops.segment_sum(jnp.moveaxis(X * W, -1, 0), g, num_segments=G, indices_are_sorted=True)   # G, B, p
+            mu = jnp.moveaxis(sums, 0, -1) / wg                          # B, p, G
+            Xc = X - mu[..., g]
+            XW = Xc * W
+            A = jnp.einsum("bpn,bqn->bpq", XW, Xc)
+            r = XW @ yc
+            lam, V = jnp.linalg.eigh(A)
+            tol = lam.max(axis=-1, keepdims=True) * p * jnp.finfo(jnp.float64).eps
+            inv = jnp.where(lam > tol, 1.0 / jnp.where(lam > tol, lam, 1.0), 0.0)
+            beta = jnp.einsum("bij,bj,bkj,bk->bi", V, inv, V, r)
+            return yWy - jnp.einsum("bp,bp->b", beta, r)
+
+        return jax.jit(chi2)
+
+    def chi2(self, periods_h):
+        """Chi-square at each trial period [h] (same values as `fit_fourier`)."""
+        P = np.atleast_1d(np.asarray(periods_h, float))
+        out = np.empty(len(P))
+        if self.device == "gpu" and self._jfun is None:
+            self._jfun = self._jax_function()
+        for i in range(0, len(P), self.batch):
+            Pb = P[i:i + self.batch]
+            if self.device == "gpu":
+                n = len(Pb)
+                if n < self.batch:            # pad to one compiled shape
+                    Pb = np.r_[Pb, np.full(self.batch - n, Pb[-1])]
+                import jax
+                out[i:i + n] = np.asarray(self._jfun(jax.device_put(Pb, self._jdev)))[:n]
+            else:
+                out[i:i + len(Pb)] = self._chi2_np(Pb)
+        return out
+
+    def fit(self, P_h):
+        """Full fit at one period, in the layout of `fit_fourier`: ``(chi2, npar, x, resid)``.
+        Offsets of groups without points are 0 (`fit_fourier` returns lstsq's minimum-norm 0 too)."""
+        P = np.array([float(P_h)])
+        X = self._columns_np(P)[0]                                       # p, N
+        Xc = self._centre_np(X)
+        XW = Xc * self.W
+        r = XW @ self.yc
+        beta = self._solve_np((XW @ Xc.T)[None], r[None])[0]
+        off = np.zeros(self.G)
+        ybar = np.add.reduceat(self.W * self.y, self.starts) / self.wseg
+        Xbar = np.add.reduceat(X * self.W, self.starts, axis=-1) / self.wseg              # p, n_present
+        off[self.present] = ybar - beta @ Xbar
+        res_sorted = self.y - off[self.g] - beta @ X
+        resid = np.empty(self.N)
+        resid[self.order] = res_sorted
+        chi2 = float(np.sum(self.W * res_sorted ** 2))
+        return chi2, self.npar, np.r_[off, beta], resid
+
+
+def _check_method(method, device):
+    if method not in PERIOD_METHODS:
+        raise ValueError(f"period method must be one of {PERIOD_METHODS}, not {method!r}")
+    if device not in PERIOD_DEVICES:
+        raise ValueError(f"period device must be one of {PERIOD_DEVICES}, not {device!r}")
+    if method == "full" and device == "gpu":
+        raise ValueError("the full period fit runs on the CPU only; use method='grouped' for the GPU")
+
+
+def chi2_scan(t, mag, sig, band_idx, alpha, periods_h, K=6, t0=None, exptime=None, method="grouped",
+              device="cpu"):
+    """Chi-square of the multiband Fourier fit at each trial period.
+
+    Parameters
+    ----------
+    t, mag, sig, band_idx, alpha
+        Data as in `fit_fourier`.
+    periods_h : array_like
+        Trial periods [h].
+    K, t0, exptime
+        As in `fit_fourier`.
+    method : {'grouped', 'full'}
+        Offsets eliminated per group (fast, default) or one fit with every offset per period.
+    device : {'cpu', 'gpu'}
+        Where the grouped batches run.
+
+    Returns
+    -------
+    chi2 : ndarray
+    npar : int
+        Number of fitted parameters.
+    """
+    _check_method(method, device)
+    periods_h = np.atleast_1d(np.asarray(periods_h, float))
+    t0 = np.mean(t) if t0 is None else t0
+    if method == "full":
+        c = np.array([fit_fourier(t, mag, sig, band_idx, alpha, P, K, t0, exptime)[0] for P in periods_h])
+        return c, fit_fourier(t, mag, sig, band_idx, alpha, periods_h[0], K, t0, exptime)[1]
+    gf = GroupedFourier(t, mag, sig, band_idx, alpha, K=K, t0=t0, exptime=exptime, device=device)
+    return gf.chi2(periods_h), gf.npar
+
+
 def periodogram(t, mag, sig, band_idx, alpha, P_min_h=2.0, P_max_h=30.0, K=6, oversample=10,
-                exptime=None):
+                exptime=None, method="grouped", device="cpu"):
     """Chi-square of the multiband Fourier fit on a grid of rotation periods.
 
     The grid is uniform in frequency with step ``1 / (oversample * K * T)``, ``T`` the time span,
@@ -124,6 +374,10 @@ def periodogram(t, mag, sig, band_idx, alpha, P_min_h=2.0, P_max_h=30.0, K=6, ov
         Grid oversampling factor.
     exptime : float or ndarray, optional
         Exposure times [s] (see `fit_fourier`).
+    method : {'grouped', 'full'}, optional
+        How chi2 is computed at each period (module docstring); same values.
+    device : {'cpu', 'gpu'}, optional
+        Where the grouped batches run.
 
     Returns
     -------
@@ -138,11 +392,8 @@ def periodogram(t, mag, sig, band_idx, alpha, P_min_h=2.0, P_max_h=30.0, K=6, ov
     fmin, fmax = 24.0 / P_max_h, 24.0 / P_min_h  # cycles / day
     df = 1.0 / (oversample * K * T)
     freqs = np.arange(fmin, fmax, df)
-    chi2 = np.empty_like(freqs)
-    t0 = np.mean(t)
-    for i, f in enumerate(freqs):
-        chi2[i] = fit_fourier(t, mag, sig, band_idx, alpha, 24.0 / f, K, t0, exptime)[0]
-    npar = fit_fourier(t, mag, sig, band_idx, alpha, 24.0 / freqs[0], K, t0, exptime)[1]
+    chi2, npar = chi2_scan(t, mag, sig, band_idx, alpha, 24.0 / freqs, K, np.mean(t), exptime,
+                           method=method, device=device)
     return 24.0 / freqs, chi2, len(t) - npar
 
 
@@ -252,7 +503,7 @@ def refine_grid(t, P_h, window=None, half_width=0.004, n=4001, phase_res=0.002, 
 
 
 def refine_period_auto(t, mag, sig, band_idx, alpha, P_guess_h, K=6, window=None, exptime=None,
-                       max_zoom=4, min_steps=5):
+                       max_zoom=4, min_steps=5, method="grouped", device="cpu"):
     """Fine period scan that zooms in until the minimum is resolved.
 
     Runs `refine_period` on the grid from `refine_grid`, then zooms in (up to `max_zoom` times)
@@ -276,6 +527,8 @@ def refine_period_auto(t, mag, sig, band_idx, alpha, P_guess_h, K=6, window=None
         Maximum number of zoom steps.
     min_steps : int, optional
         Grid steps required across the ``Delta chi2 = 1`` interval.
+    method, device : str, optional
+        As in `periodogram`.
 
     Returns
     -------
@@ -284,7 +537,8 @@ def refine_period_auto(t, mag, sig, band_idx, alpha, P_guess_h, K=6, window=None
     """
     hw, n = refine_grid(t, P_guess_h, window)
     P_c = P_guess_h
-    ref = refine_period(t, mag, sig, band_idx, alpha, P_c, K=K, half_width=hw, n=n, exptime=exptime)
+    ref = refine_period(t, mag, sig, band_idx, alpha, P_c, K=K, half_width=hw, n=n, exptime=exptime,
+                        method=method, device=device)
     for _ in range(max_zoom):
         step = 2.0 * hw * P_c / (n - 1)
         if ref["sigma"] >= min_steps * step:
@@ -293,12 +547,12 @@ def refine_period_auto(t, mag, sig, band_idx, alpha, P_guess_h, K=6, window=None
         P_c, n = ref["P"], 2001
         hw = width / P_c
         ref = refine_period(t, mag, sig, band_idx, alpha, P_c, K=K, half_width=hw, n=n,
-                            exptime=exptime)
+                            exptime=exptime, method=method, device=device)
     return ref
 
 
 def refine_period(t, mag, sig, band_idx, alpha, P_guess_h, K=6, half_width=0.004, n=4001,
-                  exptime=None):
+                  exptime=None, method="grouped", device="cpu"):
     """Fine scan around a periodogram minimum, with period uncertainties.
 
     Parameters
@@ -315,6 +569,8 @@ def refine_period(t, mag, sig, band_idx, alpha, P_guess_h, K=6, half_width=0.004
         Number of trial periods.
     exptime : float or ndarray, optional
         Exposure times [s].
+    method, device : str, optional
+        As in `periodogram`.
 
     Returns
     -------
@@ -327,7 +583,7 @@ def refine_period(t, mag, sig, band_idx, alpha, P_guess_h, K=6, half_width=0.004
     """
     Ps = np.linspace(P_guess_h * (1 - half_width), P_guess_h * (1 + half_width), n)
     t0 = np.mean(t)
-    c = np.array([fit_fourier(t, mag, sig, band_idx, alpha, P, K, t0, exptime)[0] for P in Ps])
+    c, _ = chi2_scan(t, mag, sig, band_idx, alpha, Ps, K, t0, exptime, method=method, device=device)
     i = int(np.argmin(c))
     chi2min, npar, x, r = fit_fourier(t, mag, sig, band_idx, alpha, Ps[i], K, t0, exptime)
     nu = len(t) - npar
@@ -340,7 +596,7 @@ def refine_period(t, mag, sig, band_idx, alpha, P_guess_h, K=6, half_width=0.004
                 scan_P=Ps, scan_chi2=c)
 
 
-def amplitude(t, mag, sig, band_idx, alpha, P_h, K=6, n_boot=300, seed=1, exptime=None):
+def amplitude(t, mag, sig, band_idx, alpha, P_h, K=6, n_boot=300, seed=1, exptime=None, method="grouped"):
     """Peak-to-peak amplitude of the fitted lightcurve with a bootstrap error.
 
     Parameters
@@ -357,6 +613,8 @@ def amplitude(t, mag, sig, band_idx, alpha, P_h, K=6, n_boot=300, seed=1, exptim
         Random seed.
     exptime : float or ndarray, optional
         Exposure times [s]; the amplitude is then that of the un-smeared series.
+    method : {'grouped', 'full'}, optional
+        Fit of the bootstrap resamples (as in `periodogram`; CPU).
 
     Returns
     -------
@@ -374,9 +632,13 @@ def amplitude(t, mag, sig, band_idx, alpha, P_h, K=6, n_boot=300, seed=1, exptim
     A0 = y.max() - y.min()
     model = mag - r
     amps = []
+    _check_method(method, "cpu")
     for _ in range(n_boot):
         mb = model + rng.choice(r, size=len(r), replace=True)
-        xb = fit_fourier(t, mb, sig, band_idx, alpha, P_h, K, t0, exptime)[2]
+        if method == "grouped":
+            xb = GroupedFourier(t, mb, sig, band_idx, alpha, K=K, t0=t0, exptime=exptime).fit(P_h)[2]
+        else:
+            xb = fit_fourier(t, mb, sig, band_idx, alpha, P_h, K, t0, exptime)[2]
         yb = fourier_curve(xb, nb, K, ph)
         amps.append(yb.max() - yb.min())
     return float(A0), float(np.std(amps))
