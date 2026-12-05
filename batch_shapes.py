@@ -75,6 +75,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 import pandas as pd
 
+from lcinv import progress as _progress
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 
@@ -136,20 +138,33 @@ class StepFailed(RuntimeError):
     pass
 
 
-def _run(cmd, log, timeout_h=None, cwd=HERE):
+def _run(cmd, log, timeout_h=None, cwd=HERE, reporter=None, prefix=""):
+    """Run one pipeline step with its output appended to `log`; with a `reporter`, show its
+    progress (`lcinv.progress`) while it runs."""
+    from lcinv import progress
+    env = dict(os.environ, **{progress.ENV: "1"})
     with open(log, "a") as fh:
         fh.write(f"\n$ {shlex.join(cmd)}\n")
         fh.flush()
+        start = fh.tell()
         t0 = time.time()
+        proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=cwd, env=env)
+        mon = progress.Monitor(log, prefix, reporter or progress.Reporter("quiet"), start=start)
         try:
-            r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=cwd,
-                               timeout=None if not timeout_h else 3600 * timeout_h)
+            with mon:
+                rc = proc.wait(timeout=None if not timeout_h else 3600 * timeout_h)
         except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
             fh.write(f"\n[batch] TIMEOUT after {timeout_h} h\n")
             raise StepFailed(f"timeout ({timeout_h} h): {os.path.basename(cmd[1])}")
-        fh.write(f"\n[batch] exit {r.returncode} after {time.time() - t0:.0f} s\n")
-    if r.returncode != 0:
-        raise StepFailed(f"{os.path.basename(cmd[1])} exited with {r.returncode} (see {log})")
+        except BaseException:
+            proc.kill()                 # Ctrl-C: do not leave the step running
+            proc.wait()
+            raise
+        fh.write(f"\n[batch] exit {rc} after {time.time() - t0:.0f} s\n")
+    if rc != 0:
+        raise StepFailed(f"{os.path.basename(cmd[1])} exited with {rc} (see {log})")
 
 
 def _tail(path, n=8):
@@ -453,8 +468,28 @@ def size_for(row, cfg):
     return out
 
 
-def process(row, cfg):
-    """Run the whole pipeline for one table row and return its batch_summary.csv record."""
+def _progress_arguments(p):
+    """--quiet and --progress-interval (batch_shapes.py and run_target.py)."""
+    g = p.add_argument_group("progress")
+    g.add_argument("--quiet", action="store_true",
+                   help="no progress output: only the outcome of each target and the summary (the full "
+                        "output is always in <outroot>/<target>/pipeline.log)")
+    g.add_argument("--progress-interval", type=float, default=300.0, metavar="S",
+                   help="when the output is not a terminal (log file, nohup, --jobs > 1): print the "
+                        "status at most every S seconds within a stage")
+
+
+def _reporter(cfg):
+    """Progress output for this run: quiet, or live/line mode (line mode with parallel jobs)."""
+    if cfg.get("quiet"):
+        return _progress.Reporter("quiet")
+    mode = "lines" if cfg.get("jobs", 1) > 1 else "auto"
+    return _progress.Reporter(mode, interval=cfg.get("progress_interval", 300.0))
+
+
+def process(row, cfg, pos=None):
+    """Run the whole pipeline for one table row and return its batch_summary.csv record.
+    `pos` = (i, n) labels the target's position in the batch."""
     name = safe_name(row["num"])
     tdir = os.path.abspath(os.path.join(cfg["outroot"], name))
     os.makedirs(tdir, exist_ok=True)
@@ -499,17 +534,27 @@ def process(row, cfg):
         if cfg["force"] and os.path.exists(log):
             os.remove(log)
         warnings = []
+        todo = []
         for label, cmd, required in steps:
             done_marker = {"global": os.path.join(tdir, "global", "summary.json"),
                            "binary": os.path.join(tdir, "binary", "summary.json"),
                            "hybrid": os.path.join(tdir, "hybrid", "summary_hybrid.json")}.get(label)
             if done_marker and os.path.exists(done_marker) and not cfg["force"]:
                 continue                      # resume: this stage finished in an earlier batch
-            print(f"[{row['num']}] {label} ...", flush=True)
+            todo.append((label, cmd, required))
+        reporter = cfg.get("reporter") or _reporter(cfg)
+        tag = f"[{row['num']}]" if not pos else f"[{pos[0]}/{pos[1]} {row['num']}]"
+        for i, (label, cmd, required) in enumerate(todo, 1):
+            prefix = f"{tag} step {i}/{len(todo)} {label}"
+            reporter.message(f"{prefix} ...")
             start = os.path.getsize(log) if os.path.exists(log) else 0
+            t_step = time.time()
             try:
-                _run(cmd, log, cfg["timeout_h"] if label in ("global", "hybrid") else None)
+                _run(cmd, log, cfg["timeout_h"] if label in ("global", "hybrid") else None,
+                     reporter=reporter, prefix=prefix)
+                reporter.message(f"{prefix} done ({_progress.fmt_time(time.time() - t_step)})")
             except StepFailed as e:
+                reporter.message(f"{prefix} FAILED ({_progress.fmt_time(time.time() - t_step)})")
                 if required:
                     raise
                 warnings.append(f"{label}: {e}")
@@ -530,7 +575,7 @@ def process(row, cfg):
         with open(status_path, "w") as f:
             json.dump({k: v for k, v in rec.items() if k != "log_tail"}, f, indent=2, default=str)
     print(f"[{row['num']}] {rec['status']}" + (f": {rec.get('error', '')[:200]}" if rec["status"] == "failed" else ""),
-          flush=True)
+          flush=True)          # also with --quiet: the outcome of every target
     rec.update(collect(row, tdir, cfg))
     return rec
 
@@ -544,7 +589,8 @@ DEFAULTS = dict(outroot="results/batch", data_pattern=("data/{num}_ades.csv", "d
                 binary=False, binary_args="", cohesion_max=None, density=1700.0, complexity=False,
                 complexity_args="--lmax 3 4 6 8 --tau0 0.6 1.2", compare=True,
                 refresh_data=False, ades_version="2022", force=False, dry_run=False, query=None, limit=None, only=None,
-                damit=False, damit_dir="data/damit", absolute=False, blind_search=False)
+                damit=False, damit_dir="data/damit", absolute=False, blind_search=False, quiet=False,
+                progress_interval=300.0)
 
 
 def run_batch(df, **kw):
@@ -576,12 +622,14 @@ def run_batch(df, **kw):
 
     rows = [r for _, r in sel.iterrows()]
     results = []
+    cfg["reporter"] = _reporter(cfg)
+    npos = len(rows)
     if cfg["jobs"] <= 1 or cfg["dry_run"]:
-        for r in rows:
-            results.append(process(r, cfg))
+        for i, r in enumerate(rows, 1):
+            results.append(process(r, cfg, (i, npos) if npos > 1 else None))
     else:
         with ThreadPoolExecutor(max_workers=cfg["jobs"]) as ex:
-            futs = {ex.submit(process, r, cfg): r["num"] for r in rows}
+            futs = {ex.submit(process, r, cfg, (i, npos)): r["num"] for i, r in enumerate(rows, 1)}
             for f in as_completed(futs):
                 results.append(f.result())
     if cfg["dry_run"]:
@@ -686,6 +734,7 @@ def main(argv=None):
     p.add_argument("--limit", type=int, default=None, help="process only the first N selected rows")
     p.add_argument("--force", action="store_true", help="rerun targets that already finished")
     p.add_argument("--dry-run", action="store_true", help="print the commands only")
+    _progress_arguments(p)
     a = p.parse_args(argv)
     cfg = vars(a)
     df = read_table(cfg.pop("table"))

@@ -71,6 +71,7 @@ def parse(argv=None):
     g.add_argument("--timeout-h", type=float, default=None, help="time limit per global/hybrid run")
     p.add_argument("--force", action="store_true", help="rerun finished stages")
     p.add_argument("--dry-run", action="store_true", help="collect the data and print the commands only")
+    bs._progress_arguments(p)
     return p.parse_args(argv)
 
 
@@ -147,6 +148,7 @@ def main(argv=None):
                        damit_dir=ddir, absolute=a.absolute, hybrid=a.hybrid, binary=a.binary,
                        complexity=a.complexity, npool=a.npool, device=a.device, common_args=common,
                        inversion_args=a.inversion_args, hybrid_args=a.hybrid_args, timeout_h=a.timeout_h,
+                       quiet=a.quiet, progress_interval=a.progress_interval,
                        refresh_data=False, force=a.force, dry_run=a.dry_run,
                        sbdb_dir=os.path.join(a.data_dir, "sbdb"))
     if a.dry_run:

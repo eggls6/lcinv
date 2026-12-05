@@ -57,6 +57,27 @@ Re-running continues where it stopped. `--force` reruns everything, and `--refre
 downloads the data again, e.g. after a new Rubin data release. `--dry-run` collects the data and
 prints the commands without running them.
 
+## Progress
+
+While a step runs, a status line shows the step number, the elapsed time and what the step is
+doing:
+
+```
+[45] step 1/9 global  0:03:12  geometry  [####------] 87/212  (JPL Horizons, station 691)
+[45] step 1/9 global  0:41:05  nested sampling  ~[######----] 182,340 calls, dlogz 4.1 -> 0.5  (8 worker(s), stops at dlogz 0.5)
+[45] step 5/9 hybrid  1:02:44  spin states  [#####-----] 1/2  (spin state 2: NUTS, 2 chain(s) x 400 + 400 iterations)
+```
+
+The bar of nested sampling is an indication only. It shows how far \(\Delta\ln Z\) (dlogz) has come
+down from its largest value towards the stopping value, which it approaches roughly
+exponentially, so it is not a time estimate. On a terminal the line is redrawn in place. In a
+log file, under `nohup` or with several targets in parallel (`batch_shapes.py --jobs`), a line is
+printed when the stage changes and at most every `--progress-interval` seconds (default 300)
+within a stage.
+
+`--quiet` turns the progress output off; the outcome of each target and the summary are still
+printed. The complete output of every step is in `pipeline.log` in either case.
+
 ## Passing options through
 
 `--common-args` goes to both `run_inversion.py` and `run_hybrid.py`, while `--inversion-args` and

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.5
+
+### Added
+
+- Progress output for `run_target.py` and `batch_shapes.py`: step *i* of *n* with its elapsed
+  time, and what the step is doing. That covers the Horizons station *i* of *n*, the period search, model compilation,
+  nested sampling (calls, dlogz and an indicative bar), spin state *i* of *n* of the hybrid layer,
+  and target *i* of *n* in a batch. On a terminal the line is redrawn in place; in log files a line is printed per stage
+  and at most every `--progress-interval` seconds. `--quiet` turns it off.
+- `lcinv.progress`: the markers the scripts emit (only when started by the batch runner, so
+  direct runs print as before) and the log monitor.
+
+### Changed
+
+- A pipeline step interrupted with Ctrl-C is now stopped too, instead of running on in the
+  background.
+
 ## 0.3.4
 
 ### Fixed

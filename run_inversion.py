@@ -200,6 +200,8 @@ def main():
 
     # 1. data + geometry ------------------------------------------------------------------
     from lcinv import ades
+    from lcinv import progress
+    progress.emit("loading data and geometry")
     D = prepare(a.lc, a.designation, location=a.location, cache_dir=a.cache_dir,
                 ades_opts=ades.opts_from_args(a), observer=a.observer, **ades.timing_from_args(a),
                 drop_bands=tuple(b for b in a.drop_bands.split(",") if b))
@@ -225,6 +227,7 @@ def main():
                                      K=a.harmonics, window=a.search_window, exptime=D["exptime"])
         return sig, P, chi2, nu, ref
 
+    progress.emit("period search")
     sig, P, chi2, nu, ref = search(D)
     clipped = []
     if a.clip_sigma and a.clip_sigma > 0:
@@ -260,6 +263,7 @@ def main():
     spec = None
     if a.absolute:
         from lcinv import physpriors
+        progress.emit("physical priors", note="SsODNet, Fink, taxonomy")
         spec = physpriors.resolve(a, D)
         a.absolute_spec = spec.to_dict()      # stored with the run: rebuilds need no network
         print("absolute photometry:\n  " + "\n  ".join(spec.summary_lines()))
@@ -279,7 +283,9 @@ def main():
              else ("uniform", P0 - a.period_nsig * sP, P0 + a.period_nsig * sP))
     prior = sampler.PriorTransform(pspec, ln_cl_range=tuple(np.log(a.cl_range)) if a.fit_cl else None,
                                    ln_tau_range=tuple(np.log(a.tau_range)) if a.fit_tau else None)
+    progress.emit("compiling the likelihood")
     M.loglike(prior(np.full(prior.ndim, 0.5)))  # compile
+    progress.emit("nested sampling", note=f"{a.npool} worker(s), stops at dlogz {a.dlogz:g}")
 
     # 4. nested sampling ------------------------------------------------------------------
     ckpt = os.path.join(a.outdir, "dynesty.save")
@@ -296,6 +302,7 @@ def main():
     conv = diagnostics.nested(res.logwt, res.logz, res.logzerr, a.nlive, beta=np.asarray(res.samples)[:, 1],
                               resumed=a.resume, maxcall_hit=bool(a.maxcall and ncall_tot >= a.maxcall))
     print(diagnostics.format_report("nested sampling", conv))
+    progress.emit("posterior, shape ensemble and plots")
     post = sampler.equal_weight_samples(res)
     i_ml = int(np.argmax(res.logl))
     theta_ml = np.array(res.samples[i_ml], float)

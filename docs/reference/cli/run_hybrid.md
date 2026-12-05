@@ -93,7 +93,7 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 | `--shadow-draws`&nbsp;<code>SHADOW_DRAWS</code> | `4` | posterior draws for the self-shadowing check |
 | `--shadow-epochs`&nbsp;<code>SHADOW_EPOCHS</code> | `30` | epochs per draw for the self-shadowing check |
 | `--sensitivity` | off | MAP+Laplace for nu in {1.5, 3} |
-| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of the offsets, colours, size and albedo: 'grouped' eliminates the per-group offsets from group sums (fast, default); 'dense' solves the full normal equations (reference; slow with hundreds of station/band groups) One of `grouped`, `dense`. |
+| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of the offsets, colours, size and albedo: 'grouped' eliminates the per-group offsets from group sums (fast, default); 'dense' solves the full normal equations (reference; slow with hundreds of station/band groups). One of `grouped`, `dense`. |
 
 ## Exposure smearing
 

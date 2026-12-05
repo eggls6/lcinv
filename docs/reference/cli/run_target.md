@@ -13,7 +13,7 @@ python run_target.py [-h] [--outroot OUTROOT] [--data-dir DATA_DIR]
                      [--common-args COMMON_ARGS]
                      [--inversion-args INVERSION_ARGS]
                      [--hybrid-args HYBRID_ARGS] [--timeout-h TIMEOUT_H]
-                     [--force] [--dry-run]
+                     [--force] [--dry-run] [--quiet] [--progress-interval S]
                      target
 ```
 
@@ -87,10 +87,17 @@ Re-running continues where it stopped (finished stages are skipped); --force rer
 | `--complexity` | off | also scan the shape complexity |
 | `--npool`&nbsp;<code>NPOOL</code> | `2` | likelihood workers of the global run |
 | `--device`&nbsp;<code>DEVICE</code> | `cpu` | One of `cpu`, `gpu`. |
-| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of offsets, colours, size and albedo (dense: full normal equations, the slow reference) One of `grouped`, `dense`. |
+| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of offsets, colours, size and albedo (dense: full normal equations, the slow reference). One of `grouped`, `dense`. |
 | `--common-args`&nbsp;<code>COMMON_ARGS</code> | `""` | extra options for run_inversion.py and run_hybrid.py, e.g. "--size-prior ir" |
 | `--inversion-args`&nbsp;<code>INVERSION_ARGS</code> | `""` | extra options for run_inversion.py, e.g. "--nlive 300" |
 | `--hybrid-args`&nbsp;<code>HYBRID_ARGS</code> | `""` | extra options for run_hybrid.py |
 | `--timeout-h`&nbsp;<code>TIMEOUT_H</code> | – | time limit per global/hybrid run |
 
-<small>23 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+## Progress
+
+| Option | Default | Description |
+|---|---|---|
+| `--quiet` | off | no progress output: only the outcome of each target and the summary (the full output is always in &lt;outroot&gt;/&lt;target&gt;/pipeline.log) |
+| `--progress-interval`&nbsp;<code>S</code> | `300.0` | when the output is not a terminal (log file, nohup, --jobs &gt; 1): print the status at most every S seconds within a stage |
+
+<small>25 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

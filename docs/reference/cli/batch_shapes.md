@@ -20,7 +20,8 @@ python batch_shapes.py [-h] [--outroot OUTROOT] [--data-pattern DATA_PATTERN]
                        [--hybrid-args HYBRID_ARGS] [--ab-from-table]
                        [--no-scale-obj] [--timeout-h TIMEOUT_H]
                        [--query QUERY] [--only ONLY [ONLY ...]]
-                       [--limit LIMIT] [--force] [--dry-run]
+                       [--limit LIMIT] [--force] [--dry-run] [--quiet]
+                       [--progress-interval S]
                        table
 ```
 
@@ -99,8 +100,15 @@ Batch shape modelling for a table of targets (pandas DataFrame).
 | `--complexity-args`&nbsp;<code>COMPLEXITY_ARGS</code> | `--lmax 3 4 6 8 --tau0 0.6 1.2` | options passed to complexity_scan.py (quoted) |
 | `--no-compare` | off | skip compare_models.py (model_comparison.md per target) (Flag: turns the behaviour off.) |
 
+## Progress
+
+| Option | Default | Description |
+|---|---|---|
+| `--quiet` | off | no progress output: only the outcome of each target and the summary (the full output is always in &lt;outroot&gt;/&lt;target&gt;/pipeline.log) |
+| `--progress-interval`&nbsp;<code>S</code> | `300.0` | when the output is not a terminal (log file, nohup, --jobs &gt; 1): print the status at most every S seconds within a stage |
+
 ```text
 Arguments after the options are not allowed; pass script options via --common-args / --inversion-args / --hybrid-args (quoted).
 ```
 
-<small>41 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>43 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

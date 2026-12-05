@@ -123,7 +123,7 @@ Steps
 | `--maxcall`&nbsp;<code>MAXCALL</code> | – | stop after this many likelihood calls (finish later with --resume --extra-calls) |
 | `--seed`&nbsp;<code>SEED</code> | `42` | sampler seed (repeat with another seed to check) |
 | `--npool`&nbsp;<code>NPOOL</code> | `2` | parallel likelihood workers |
-| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of the offsets, colours, size and albedo: 'grouped' eliminates the per-group offsets from group sums (fast, default); 'dense' solves the full normal equations (reference; slow with hundreds of station/band groups) One of `grouped`, `dense`. |
+| `--linear-solver`&nbsp;<code>LINEAR_SOLVER</code> | `grouped` | marginalisation of the offsets, colours, size and albedo: 'grouped' eliminates the per-group offsets from group sums (fast, default); 'dense' solves the full normal equations (reference; slow with hundreds of station/band groups). One of `grouped`, `dense`. |
 | `--resume` | off | finish from &lt;outdir&gt;/dynesty.save instead of starting a new run |
 | `--extra-calls`&nbsp;<code>EXTRA_CALLS</code> | `0` | with --resume: continue sampling for this many calls before adding live points |
 | `--n-post`&nbsp;<code>N_POST</code> | `150` | posterior draws for shapes/curves |

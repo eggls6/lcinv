@@ -95,6 +95,8 @@ def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=(
     else:
         stations = [None]
     kw = dict(cache_dir=cache_dir, refresh=refresh, step=step)
+    from lcinv import progress
+    progress.emit("geometry", note="JPL Horizons, heliocentric vectors")
     helio = ephem.get_helio(designation, jd, **kw)
     if observer == "local":
         topo = ephem.earth_topo_from_helio(helio)
@@ -102,7 +104,10 @@ def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=(
         stations = []
         return _finish(d, g, jd, helio, topo, stations)
     parts, topo_by = {}, {}
-    for stn in stations:
+    from lcinv import progress
+    for i_s, stn in enumerate(stations):
+        if len(stations) > 1:
+            progress.emit("geometry", i_s, len(stations), f"JPL Horizons, station {stn}")
         m = np.ones(len(d), bool) if stn is None else (d["stn"] == stn).values
         loc = location if stn is None else stn
         if "stn" in d.columns and observer == "geocentric":

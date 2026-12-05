@@ -132,6 +132,8 @@ def main():
     T0 = time.time()
     os.makedirs(a.outdir, exist_ok=True)
     from lcinv import ades
+    from lcinv import progress
+    progress.emit("loading data and geometry")
     D = prepare(a.lc, a.designation, location=a.location, cache_dir=a.cache_dir,
                 ades_opts=ades.opts_from_args(a), observer=a.observer, **ades.timing_from_args(a))
     print(f"{len(D['t'])} points; geometry vs file {D['check']}")
@@ -195,8 +197,9 @@ def main():
         print(f"cohesion limit {a.cohesion_max:g} Pa (D = {a.diameter_km:g} km, rho = {a.density:g} kg/m^3)")
 
     runs = []
-    for m in modes:
+    for i_m, m in enumerate(modes, 1):
         t0 = time.time()
+        progress.emit("spin states", i_m - 1, len(modes), f"{m['name']}: model and MAP")
         M = make_model(m)
         if M.Q > 1:
             print(f"{m['name']}: exposure smearing with {M.Q} Gauss-Legendre nodes per exposure "
@@ -209,9 +212,12 @@ def main():
         print(f"{m['name']}: MAP logp {lp_map:.2f} (starts {np.round(info['start_logp'], 1)}), "
               f"|grad| {info['grad_norm']:.1e}, ln Z_Laplace {lap['lnZ']:.2f}, "
               f"non-positive curvatures {lap['n_nonpositive']}  [{time.time() - t0:.0f}s]")
+        progress.emit("spin states", i_m - 1, len(modes),
+                      f"{m['name']}: NUTS, {a.chains} chain(s) x {a.warmup} + {a.samples} iterations")
         res = inf.run_nuts(M, x_map, lap["cov"], num_warmup=a.warmup, num_samples=a.samples,
                            num_chains=a.chains, max_tree_depth=a.tree_depth, target_accept=a.target_accept,
                            progress=False)
+        progress.emit("spin states", i_m - 1, len(modes), f"{m['name']}: checks and outputs")
         xs = res["x"].reshape(-1, M.ndim)
         der = inf.derived(M, xs)
         conv = inf.convergence_summary(res, der)

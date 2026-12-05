@@ -80,6 +80,7 @@ an interrupted batch resumes where it stopped.
 | `--jobs`, `--npool` | targets in parallel, likelihood workers per run |
 | `--hybrid`, `--binary`, `--complexity` | extra stages |
 | `--no-compare` | skip `compare_models.py` |
+| `--quiet`, `--progress-interval S` | no progress output; status interval in log files ([Progress](single-target.md#progress)) |
 | `--size-source`, `--albedo`, `--no-sbdb` | size estimate for OBJ scaling and cohesion |
 
 From Python: `from batch_shapes import run_batch; run_batch(df, ...)`. The

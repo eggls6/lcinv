@@ -9,7 +9,7 @@ edit_uri: edit/main/docs/
 exclude_docs: |
   _snippets/
 
-copyright: lcinv 0.3.4 · documentation built with MkDocs Material
+copyright: lcinv 0.3.5 · documentation built with MkDocs Material
 
 theme:
   name: material
@@ -184,6 +184,7 @@ nav:
           - lcinv.plots and folding: reference/api/plots.md
           - lcinv.mpc: reference/api/mpc.md
           - lcinv.jaxenv: reference/api/jaxenv.md
+          - lcinv.progress: reference/api/progress.md
           - lcinv.hybrid: reference/api/hybrid.md
       - Output files: reference/outputs.md
   - Validation: validation.md
