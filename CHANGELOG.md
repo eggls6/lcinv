@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.4
+
+### Fixed
+
+- Runs on all MPC photometry failed when an observatory code was unknown to JPL Horizons
+  ("No site matches", e.g. roving observers 247/270 in the data of (45) Eugenia). Such stations
+  now fall back to their spacecraft for space-based codes (`lcinv.ephem.SPACE_OBSERVERS`: HST,
+  Spitzer, Gaia, WISE/NEOWISE, Kepler, TESS) and to the geocentre otherwise (parallax < 4e-5 au).
+  The fallback is printed and cached under the station code (`lcinv.ephem.get_topo_station`).
+
 ## 0.3.3
 
 ### Added

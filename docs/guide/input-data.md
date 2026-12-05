@@ -107,7 +107,10 @@ query again. The bundled caches let both example targets run offline.
 **Observer modes** (`--observer`):
 
 `station` (default)
-:   one observer table per observatory code (ADES `stn`; plain files use `--location`).
+:   one observer table per observatory code (ADES `stn`; plain files use `--location`). Codes
+    Horizons does not accept (roving or unspecified observers such as 247 and 270) use the
+    geocentre; space-based codes Horizons does not accept use their spacecraft (HST, Spitzer,
+    Gaia, WISE/NEOWISE, Kepler, TESS). The run prints each substitution.
 
 `geocentric`
 :   all rows observed from the geocentre (Horizons code 500).

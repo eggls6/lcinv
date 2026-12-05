@@ -108,8 +108,11 @@ def prepare(lc_path, designation, location="X05", cache_dir="data", drop_bands=(
         if "stn" in d.columns and observer == "geocentric":
             loc = "500"
         suffix = None if (stn is None and "stn" not in d.columns) else loc
-        topo = ephem.get_topo(designation, jd[m], location=loc, cache_suffix=suffix, **kw)
-        topo_by[loc] = topo
+        if stn is not None and observer == "station":
+            topo, loc = ephem.get_topo_station(designation, jd[m], stn, **kw)
+        else:
+            topo = ephem.get_topo(designation, jd[m], location=loc, cache_suffix=suffix, **kw)
+        topo_by[loc if stn is None else stn] = topo
         parts[stn] = (m, ephem.geometry(jd[m], helio, topo))
     keys = ("t_emit", "e_sun", "e_obs", "r", "delta", "alpha")
     g = {k: np.zeros((len(d), 3)) if k in ("e_sun", "e_obs") else np.zeros(len(d)) for k in keys}

@@ -241,6 +241,62 @@ def get_topo(designation, jd_utc, location="X05", cache_dir=None, step="1h", pad
                             refresh, gap_days, pad_days, step)
 
 
+#: Horizons observers for space-based MPC codes, used when Horizons does not accept the code itself.
+SPACE_OBSERVERS = {
+    "245": "500@-79",       # Spitzer
+    "250": "500@-48",       # Hubble Space Telescope
+    "258": "500@-139479",   # Gaia
+    "C51": "500@-163",      # WISE / NEOWISE
+    "C55": "500@-227",      # Kepler
+    "C57": "500@-95",       # TESS
+}
+
+_BAD_SITE = ("no site matches", "unknown site", "cannot find central body", "no such site",
+             "unknown observer", "observer location")
+
+
+def _is_bad_site(exc):
+    """Horizons refused the observer location (as opposed to a network or target error)."""
+    msg = str(exc).lower()
+    return any(k in msg for k in _BAD_SITE)
+
+
+def get_topo_station(designation, jd_utc, station, cache_dir=None, **kw):
+    """`get_topo` for an MPC station code, with fallbacks for codes Horizons does not know.
+
+    Horizons knows most MPC observatory codes, but not roving or unspecified observers (247, 270)
+    and not every space-based code. The station code is tried first; if Horizons rejects it, a
+    space-based code is mapped to its spacecraft (`SPACE_OBSERVERS`) and any other code to the
+    geocentre (500). The geocentre's parallax (< 4e-5 au for a ground station) changes the aspect
+    angles by less than 10 arcsec. The table is cached under the station code either way.
+
+    Returns
+    -------
+    topo : pandas.DataFrame
+    used : str
+        The Horizons location actually used.
+    """
+    tries = [str(station)]
+    if str(station) in SPACE_OBSERVERS:
+        tries.append(SPACE_OBSERVERS[str(station)])
+    if "500" not in tries:
+        tries.append("500")
+    err = None
+    for loc in tries:
+        try:
+            topo = get_topo(designation, jd_utc, location=loc, cache_dir=cache_dir, cache_suffix=str(station), **kw)
+        except Exception as e:      # noqa: BLE001 - only refused sites fall through
+            if not _is_bad_site(e):
+                raise
+            err = e
+            continue
+        if loc != str(station):
+            print(f"  station {station}: not a Horizons site, using {loc} "
+                  f"({'spacecraft' if loc != '500' else 'geocentre'}) for its {len(np.atleast_1d(jd_utc))} points")
+        return topo, loc
+    raise err
+
+
 OBLIQUITY_J2000_RAD = np.radians(84381.448 / 3600.0)  # IAU 1976, as used by Horizons
 
 

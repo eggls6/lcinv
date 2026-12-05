@@ -96,3 +96,37 @@ def test_ades_mixed_obstime_formats(tmp_path):
     out = ades.read_ades(str(p))
     assert len(out) == len(ref)
     assert np.abs(out["epoch"].values - ref["epoch"].values).max() < 1.0 / 86400   # within 1 s
+
+
+def test_topo_station_fallbacks(tmp_path, monkeypatch, capsys):
+    """Stations Horizons rejects fall back to their spacecraft or the geocentre; other errors raise."""
+    import numpy as np
+    import pandas as pd
+    from lcinv import ephem
+    calls = []
+
+    def fake(target, location, start, stop, step):
+        calls.append(location)
+        if location in ("247", "C57"):
+            raise ValueError('No site matches. Use "*@body" to list, "c@body" to enter coords, ?! for help.')
+        if location == "XXX":
+            raise ConnectionError("network down")
+        t = np.arange(2460000.0, 2460002.0, 1 / 24)
+        return pd.DataFrame(dict(jd_tdb=t, x=1.0 + 0 * t, y=0.0 * t, z=0.0 * t))
+
+    monkeypatch.setattr(ephem, "_horizons_vectors", fake)
+    jd = np.array([2460000.5, 2460000.6])
+    _, used = ephem.get_topo_station("45", jd, "247", cache_dir=str(tmp_path))
+    assert used == "500" and calls[-2:] == ["247", "500"]
+    _, used = ephem.get_topo_station("45", jd, "C57", cache_dir=str(tmp_path))
+    assert used == "500@-95"
+    _, used = ephem.get_topo_station("45", jd, "X05", cache_dir=str(tmp_path))
+    assert used == "X05"
+    assert (tmp_path / "horizons_45_topo_247.csv").exists()
+    n = len(calls)
+    ephem.get_topo_station("45", jd, "247", cache_dir=str(tmp_path))       # cached: no query
+    assert len(calls) == n
+    import pytest
+    with pytest.raises(ConnectionError):
+        ephem.get_topo_station("45", jd, "XXX", cache_dir=str(tmp_path))
+    assert "not a Horizons site" in capsys.readouterr().out
