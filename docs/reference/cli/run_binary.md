@@ -31,6 +31,7 @@ python run_binary.py [-h] [--global-dir GLOBAL_DIR]
                      [--size-from-H] [--density DENSITY]
                      [--friction-angle FRICTION_ANGLE]
                      [--cohesion-softness COHESION_SOFTNESS]
+                     [--cohesion-size {auto,fitted,given}]
                      [--device {auto,cpu,gpu}]
                      [--gpu-mem-fraction GPU_MEM_FRACTION] [--gpu-preallocate]
                      [--worker-device {cpu,gpu,auto}]
@@ -137,6 +138,7 @@ check_convergence.py works on the folder; --replot rebuilds the products of an e
 | `--density`&nbsp;<code>DENSITY</code> | `1700.0` | bulk density (kg/m^3) |
 | `--friction-angle`&nbsp;<code>FRICTION_ANGLE</code> | `90.0` | internal friction angle (deg); 90 = conservative limit (their eq. 24) |
 | `--cohesion-softness`&nbsp;<code>COHESION_SOFTNESS</code> | `0.1` | width of the soft limit in ln(sigma_req / cohesion_max) |
+| `--cohesion-size`&nbsp;<code>COHESION_SIZE</code> | `auto` | diameter for the cohesion limit and report: 'fitted' = the volume-equivalent diameter fitted in absolute mode; 'given' = --diameter-km / --H / --size-from-H; 'auto' (default) = fitted with --absolute, else given One of `auto`, `fitted`, `given`. |
 
 ## JAX device and memory
 
@@ -148,4 +150,4 @@ check_convergence.py works on the folder; --replot rebuilds the products of an e
 | `--worker-device`&nbsp;<code>WORKER_DEVICE</code> | `cpu` | JAX platform of the likelihood pool workers (default cpu; with gpu, all workers share one GPU without preallocation) One of `cpu`, `gpu`, `auto`. |
 | `--worker-threads`&nbsp;<code>WORKER_THREADS</code> | `1` | threads per CPU pool worker (default 1; npool x threads should not exceed the number of physical cores) |
 
-<small>55 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>56 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

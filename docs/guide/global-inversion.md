@@ -111,12 +111,46 @@ Files in `--outdir`:
 
 [Output files](../reference/outputs.md) lists the keys of `summary.json`.
 
+## Principal-axis check
+
+A relaxed asteroid spins about its axis of maximum moment of inertia. The global layer does not
+enforce this (its only related prior is `--bc-prior`, a soft \(b/c \ge 1\) on projected areas),
+so the run checks it afterwards. For `--n-inertia` posterior shapes (default 100) it rebuilds the
+convex polyhedron (as for the OBJ files), computes its inertia tensor for **uniform density**, and
+reports how the spin axis (body z) sits relative to the principal axes:
+
+```text
+principal axes (uniform density, 20 shapes): spin vs max-inertia axis 0.2 deg [0.1, 0.3]; nearest axis max 100 %, intermediate 0 %, min 0 %; moments A/C, B/C = 0.525, 0.820
+```
+
+(a synthetic triaxial body observed at many aspects). Short or sparse runs look different; the
+unconverged quickstart run of K03Q21N, for example, gives a median angle near 75° with every shape
+spinning closest to its intermediate axis, and a warning.
+
+- **angle**: between the spin axis and the maximum-inertia axis (percentiles 16, 50, 84). When the
+  two largest moments are within 1 %, the angle is measured to the plane they span, since a nearly
+  prolate body can spin about any axis perpendicular to its long axis.
+- **nearest axis**: the fraction of shapes whose spin axis lies closest to the maximum,
+  intermediate or minimum inertia axis.
+- **moments** \(A \le B \le C\), as \(A/C\) and \(B/C\).
+
+A warning is printed when the median angle exceeds 20° or fewer than half of the shapes spin
+closest to their maximum-inertia axis. It usually means that the shape is poorly constrained along
+the spin axis: sparse data or few aspect angles leave the z extent free, and the shape is then
+too elongated along z. Treat the z extent with caution and compare with the hybrid layer, which
+has a principal-axis prior. When \(B/C > 0.95\) a note says that the maximum-inertia axis, and so
+the angle, is poorly defined: the body is nearly symmetric about the spin axis.
+
+The check assumes uniform density; a body with a dense core or a large void can rotate stably
+about an axis that this check flags. The results are in `summary["inertia"]` and in the batch
+summary (`inertia_angle_deg`, `frac_spin_max_inertia`, `inertia_warning`).
+
 ## Optional physics
 
 - `--fit-cl`: sample the Lambert weight of the scattering law ([Scattering law](scattering.md)).
 - `--fit-tau`: infer the shape prior scale ([model complexity](model-comparison.md)).
 - `--exptime`, `--obstime`, `--smear-nodes`: exposure smearing ([Exposure smearing](smearing.md)).
-- `--diameter-km`, `--cohesion-max`, `--size-from-H`: required cohesion and a cohesion limit
-  ([Cohesion and size](physics.md)).
+- `--diameter-km`, `--cohesion-max`, `--size-from-H`: required cohesion and a cohesion limit;
+  in absolute mode with the fitted diameter ([Cohesion and size](physics.md)).
 
 All options: [`run_inversion.py` reference](../reference/cli/run_inversion.md).

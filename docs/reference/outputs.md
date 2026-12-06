@@ -75,8 +75,13 @@ reference time).
 `median_err_mag`, `jitter_mag`, `p_eff_shape`, `k_shape`, `lmax`. See
 [Goodness of fit](../guide/model-comparison.md#goodness-of-fit).
 
-`cohesion` (with a diameter): required cohesion percentiles and the settings; see
-[Cohesion and size](../guide/physics.md).
+`cohesion` (with a diameter, given or fitted): required cohesion percentiles and the settings;
+with the fitted diameter, `diameter_km` holds its percentiles and `diameter_source` is
+`"fitted (D_vol posterior)"`. See [Cohesion and size](../guide/physics.md).
+
+`inertia`: the principal-axis check of the posterior shapes (uniform density): `n`, `angle_deg`
+(percentiles 16, 50, 84), `frac_nearest` (`max`, `intermediate`, `min`), `moments_median`,
+`maxlike`, `warning`, `note`. See [Principal-axis check](../guide/global-inversion.md#principal-axis-check).
 
 `absolute` (with `--absolute`; null otherwise): see
 [Absolute photometry, size and albedo](../guide/absolute.md).

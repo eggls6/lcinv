@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.7
+
+### Added
+
+- Principal-axis check of the global layer: for `--n-inertia` posterior shapes (default 100) the
+  convex polyhedron's inertia tensor is computed for uniform density, and the run reports the
+  angle between the spin axis and the maximum-inertia axis, which principal axis the spin is
+  closest to, and the moment ratios, with a warning when most shapes do not spin about their
+  maximum-inertia axis (`summary["inertia"]`; batch columns `inertia_angle_deg`,
+  `frac_spin_max_inertia`, `inertia_warning`). `lcinv.minkowski.mass_properties`,
+  `principal_axis_check`, `inertia_summary`.
+- Cohesion limit and report with the fitted diameter in absolute mode (`--cohesion-size
+  {auto,fitted,given}`, default auto = fitted with `--absolute`): the limit uses the posterior mean
+  of ln D given the current shape at every evaluation (global and hybrid layers), the report one
+  posterior draw of D_vol per shape. `--diameter-km` is no longer needed in absolute mode;
+  `batch_shapes.py` / `run_target.py` pass `--cohesion-max` without a size estimate in absolute mode.
+
 ## 0.3.6
 
 ### Added

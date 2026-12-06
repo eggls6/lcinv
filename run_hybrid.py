@@ -194,7 +194,8 @@ def main():
     coh_spec = cohesion.spec_from_args(a)
     rspec = cohesion.report_spec(a)
     if coh_spec:
-        print(f"cohesion limit {a.cohesion_max:g} Pa (D = {a.diameter_km:g} km, rho = {a.density:g} kg/m^3)")
+        dtxt = "fitted D_vol" if coh_spec.get("fitted") else f"D = {coh_spec['diameter_km']:g} km"
+        print(f"cohesion limit {a.cohesion_max:g} Pa ({dtxt}, rho = {a.density:g} kg/m^3)")
 
     runs = []
     for i_m, m in enumerate(modes, 1):
@@ -257,10 +258,12 @@ def main():
               f"shadowing error rms {1000 * chk['shadow_dmag_rms']:.2f} mmag, max {1000 * chk['shadow_dmag_max']:.2f} mmag")
         coh = None
         if rspec:
-            sig = [cohesion.required_cohesion(*cohesion.semi_axes_from_moments(mo, rspec["diameter_km"]), P,
+            D_draw = np.asarray(der["D_vol_km"]) if rspec.get("fitted") else None
+            Ds = D_draw if D_draw is not None else np.full(len(der["P"]), rspec["diameter_km"])
+            sig = [cohesion.required_cohesion(*cohesion.semi_axes_from_moments(mo, Dk), P,
                                               rspec["density"], rspec["friction_deg"])
-                   for mo, P in zip(der["moments"], der["P"])]
-            coh = cohesion.summarise(sig, rspec)
+                   for mo, P, Dk in zip(der["moments"], der["P"], Ds)]
+            coh = cohesion.summarise(sig, rspec, D_km=D_draw)
         # ln Z in the convention of the convex / binary runs (band offsets and phase slope
         # profiled instead of marginalised under a flat prior): remove the marginalisation term
         corr = fq["offset_marginalisation_term"] if spec is None else 0.0   # absolute: proper priors, no profiling

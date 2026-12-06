@@ -233,7 +233,7 @@ def build_commands(row, data, tdir, cfg):
     # diameter (required-cohesion report) and the optional cohesion limit
     dk = row.get("_D_km", np.nan)
     phys = []
-    if pd.notna(dk) and float(dk) > 0:
+    if (pd.notna(dk) and float(dk) > 0) or cfg.get("absolute"):     # absolute mode: the fitted size
         rho = row.get("density", np.nan)
         rho = float(rho) if pd.notna(rho) and float(rho) > 0 else cfg["density"]
         phys = ["--density", f"{rho:g}"]
@@ -241,7 +241,7 @@ def build_commands(row, data, tdir, cfg):
             phys += ["--cohesion-max", f"{float(cfg['cohesion_max']):g}"]
     elif cfg["cohesion_max"] is not None:
         print(f"[{row['num']}] no size estimate: cohesion limit not applied", flush=True)
-    dk_args = ["--diameter-km", f"{float(dk):.6g}"] if phys else []
+    dk_args = ["--diameter-km", f"{float(dk):.6g}"] if phys and pd.notna(dk) and float(dk) > 0 else []
     inv += dk_args + phys
     inv += shlex.split(cfg["inversion_args"] or "")
     steps = [("global", inv, True)]
@@ -258,7 +258,7 @@ def build_commands(row, data, tdir, cfg):
             binc += ["--diameter-km", f"{float(dkm0):.6g}"]
         elif dk_args:
             binc += dk_args
-        binc += phys
+        binc += phys if "--diameter-km" in binc else [x for x in phys[:2]]     # no size: density only
         steps.append(("binary", binc, False))
     if cfg["hybrid"]:
         hyb = [PY, os.path.join(HERE, "run_hybrid.py"), *files, "--designation", desig,
@@ -406,7 +406,13 @@ def collect(row, tdir, cfg):
         if ch.get("required_cohesion_Pa"):
             out.update(required_cohesion_Pa_med=ch["required_cohesion_Pa"][1],
                        required_cohesion_Pa_lo=ch["required_cohesion_Pa"][0],
-                       required_cohesion_Pa_hi=ch["required_cohesion_Pa"][2])
+                       required_cohesion_Pa_hi=ch["required_cohesion_Pa"][2],
+                       cohesion_diameter=ch.get("diameter_source", "given"))
+        ine = s.get("inertia") or {}
+        if ine:
+            out.update(inertia_angle_deg=ine["angle_deg"][1],
+                       frac_spin_max_inertia=ine["frac_nearest"]["max"],
+                       inertia_warning=bool(ine.get("warning")))
         ab = s.get("absolute") or {}
         if ab:
             out.update(H_V_eff=ab["H_V_eff"][1], D_eff_km=ab["D_eff_km"][1], D_eff_lo_km=ab["D_eff_km"][0],

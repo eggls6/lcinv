@@ -259,6 +259,8 @@ class ConvexInversion:
             absolute = absphot.AbsSpec.from_dict(absolute)
         self.abs = absolute
         self.linear_solver = absphot.check_solver(linear_solver)
+        if cohesion and cohesion.get("fitted") and absolute is None:
+            raise ValueError("a cohesion limit with the fitted diameter needs absolute mode")
         self.init_kwargs = dict(t=np.asarray(t), mag=np.asarray(mag), err=np.asarray(err),
                                 band_idx=np.asarray(band_idx), alpha=np.asarray(alpha),
                                 e_sun=np.asarray(e_sun), e_obs=np.asarray(e_obs), lmax=lmax,
@@ -560,7 +562,8 @@ class ConvexInversion:
         jax.Array
             Scalar.
         """
-        nll = self.nll(c, S, sig2, c_l)
+        terms = self._abs_terms(c, S, sig2, c_l) if self.abs is not None else None
+        nll = terms["nll"] if terms is not None else self.nll(c, S, sig2, c_l)
         tau = self.tau if tau is None else tau
         cs = c[:self.k]
         prior = 0.5 * jnp.sum((cs / tau) ** 2) + jnp.sum(jnp.log(tau * jnp.sqrt(2 * jnp.pi)))
@@ -575,7 +578,11 @@ class ConvexInversion:
         if self.cohesion is not None and P is not None:
             from lcinv import cohesion as _co
             ab, bc = self.axis_ratios(A)
-            pen = pen + _co.penalty_from_ratios_jax(ab, jnp.maximum(bc, 1.0), P, self.cohesion)[0]
+            D_km = None
+            if self.cohesion.get("fitted"):
+                # volume-equivalent diameter from the posterior mean of ln D_eff given this shape
+                D_km = jnp.exp(terms["gamma"][0] - self.ln_k_of(A))
+            pen = pen + _co.penalty_from_ratios_jax(ab, jnp.maximum(bc, 1.0), P, self.cohesion, D_km=D_km)[0]
         return nll + prior + pen
 
     def _run_lbfgs(self, f, c0, n):

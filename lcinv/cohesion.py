@@ -27,7 +27,10 @@ Use in the inversion: with --cohesion-max S (Pa), shapes and spin states that ne
 S are penalised, ln g = -1/2 (max(0, ln(sigma_req / S)) / softness)^2. The penalty acts as an
 extra (soft) constraint "the body holds together with cohesion <= S", so it enters the
 evidence of every model the same way and model comparison stays consistent.
-Needs the volume-equivalent diameter (--diameter-km) and the bulk density (--density).
+Needs the volume-equivalent diameter and the bulk density (--density). In absolute mode the
+diameter is the one fitted to the photometry (--cohesion-size auto/fitted): in the likelihood the
+posterior mean of ln D given the current shape, in the report the posterior draws of D_vol.
+Otherwise --diameter-km, --H or --size-from-H give it.
 """
 import numpy as np
 
@@ -127,10 +130,11 @@ def penalty_jax(sigma_req, sigma_max, softness=0.1):
     return 0.5 * (jnp.clip(x, 0.0, None) / softness) ** 2
 
 
-def penalty_from_ratios_jax(ab, bc, P_h, spec):
-    """Penalty for an ellipsoid given axis ratios (convex model)."""
+def penalty_from_ratios_jax(ab, bc, P_h, spec, D_km=None):
+    """Penalty for an ellipsoid given axis ratios (convex model); `D_km` overrides the spec's
+    volume-equivalent diameter (fitted size)."""
     import jax.numpy as jnp
-    R = 0.5 * spec["diameter_km"] * 1e3
+    R = 0.5 * (spec["diameter_km"] if D_km is None else D_km) * 1e3
     b = R * (bc / ab) ** (1.0 / 3.0)
     s = required_cohesion_jax(ab * b, b, b / bc, P_h, spec["density"], spec["friction_deg"])
     return penalty_jax(s, spec["sigma_max"], spec["softness"]), jnp.clip(s, 0.0, None)
@@ -161,6 +165,10 @@ def add_cli_arguments(p, diameter=True):
                    help="internal friction angle (deg); 90 = conservative limit (their eq. 24)")
     g.add_argument("--cohesion-softness", type=float, default=0.1,
                    help="width of the soft limit in ln(sigma_req / cohesion_max)")
+    g.add_argument("--cohesion-size", choices=["auto", "fitted", "given"], default="auto",
+                   help="diameter for the cohesion limit and report: 'fitted' = the volume-equivalent "
+                        "diameter fitted in absolute mode; 'given' = --diameter-km / --H / --size-from-H; "
+                        "'auto' (default) = fitted with --absolute, else given")
 
 
 def resolve_diameter(a):
@@ -184,13 +192,28 @@ def resolve_diameter(a):
     return e["diameter_km"]
 
 
+def use_fitted_size(a):
+    """True if the cohesion limit and report use the fitted diameter (``--cohesion-size``)."""
+    get = (lambda k, d=None: a.get(k, d)) if isinstance(a, dict) else (lambda k, d=None: getattr(a, k, d))
+    mode = get("cohesion_size", "auto") or "auto"
+    absolute = bool(get("absolute", False))
+    if mode == "fitted" and not absolute:
+        raise SystemExit("--cohesion-size fitted needs --absolute (the diameter is fitted only in absolute mode)")
+    return absolute if mode == "auto" else mode == "fitted"
+
+
 def spec_from_args(a):
-    """dict for the models, or None. Raises if --cohesion-max is given without a diameter."""
+    """dict for the models, or None. Raises if --cohesion-max is given without a diameter.
+    With the fitted size (`use_fitted_size`) ``diameter_km`` is None and ``fitted`` is True: the
+    model supplies D at every evaluation."""
     smax = getattr(a, "cohesion_max", None) if not isinstance(a, dict) else a.get("cohesion_max")
     get = (lambda k, d=None: a.get(k, d)) if isinstance(a, dict) else (lambda k, d=None: getattr(a, k, d))
-    D = resolve_diameter(a) if smax is not None else get("diameter_km")
     if smax is None:
         return None
+    if use_fitted_size(a):
+        return dict(sigma_max=float(smax), diameter_km=None, fitted=True, density=float(get("density", 1700.0)),
+                    friction_deg=float(get("friction_angle", 90.0)), softness=float(get("cohesion_softness", 0.1)))
+    D = resolve_diameter(a)
     if not D or not np.isfinite(D):
         raise SystemExit("--cohesion-max needs a size: --diameter-km, --H or --size-from-H")
     return dict(sigma_max=float(smax), diameter_km=float(D), density=float(get("density", 1700.0)),
@@ -198,8 +221,11 @@ def spec_from_args(a):
 
 
 def report_spec(a):
-    """Settings for the required-cohesion report (diameter known), even without a limit."""
+    """Settings for the required-cohesion report (diameter known or fitted), even without a limit."""
     get = (lambda k, d=None: a.get(k, d)) if isinstance(a, dict) else (lambda k, d=None: getattr(a, k, d))
+    if use_fitted_size(a):
+        return dict(diameter_km=None, fitted=True, density=float(get("density", 1700.0)),
+                    friction_deg=float(get("friction_angle", 90.0)), sigma_max=get("cohesion_max"))
     D = resolve_diameter(a)
     if not D or not np.isfinite(D):
         return None
@@ -207,9 +233,13 @@ def report_spec(a):
                 friction_deg=float(get("friction_angle", 90.0)), sigma_max=get("cohesion_max"))
 
 
-def summarise(sig, spec):
-    """Posterior summary of required cohesion draws (Pa)."""
+def summarise(sig, spec, D_km=None):
+    """Posterior summary of required cohesion draws (Pa); `D_km`: the diameters of the draws when
+    the size is fitted."""
     sig = np.asarray(sig, float)
+    if D_km is not None:
+        spec = dict(spec, diameter_km=[float(v) for v in np.nanpercentile(np.asarray(D_km, float), [16, 50, 84])],
+                    diameter_source="fitted (D_vol posterior)")
     sig = sig[np.isfinite(sig)]
     if len(sig) == 0:
         return dict(required_cohesion_Pa=None, note="no finite shape draws")
@@ -217,6 +247,8 @@ def summarise(sig, spec):
                frac_needs_cohesion=float(np.mean(sig > 0)),
                density=spec["density"], diameter_km=spec["diameter_km"], friction_deg=spec["friction_deg"],
                reference="Sanchez & Scheeres 2014, MAPS 49, 788 (eq. 23/24)")
+    if spec.get("diameter_source"):
+        out["diameter_source"] = spec["diameter_source"]
     if spec.get("sigma_max"):
         out.update(cohesion_max_Pa=float(spec["sigma_max"]),
                    frac_within_limit=float(np.mean(sig <= spec["sigma_max"])))

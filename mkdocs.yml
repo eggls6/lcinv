@@ -9,7 +9,7 @@ edit_uri: edit/main/docs/
 exclude_docs: |
   _snippets/
 
-copyright: lcinv 0.3.6 · documentation built with MkDocs Material
+copyright: lcinv 0.3.7 · documentation built with MkDocs Material
 
 theme:
   name: material

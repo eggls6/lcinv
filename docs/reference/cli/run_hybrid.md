@@ -31,7 +31,8 @@ python run_hybrid.py [-h] [--designation DESIGNATION] [--location LOCATION]
                      [--cohesion-max PA] [--diameter-km DIAMETER_KM] [--H H]
                      [--albedo ALBEDO] [--size-from-H] [--density DENSITY]
                      [--friction-angle FRICTION_ANGLE]
-                     [--cohesion-softness COHESION_SOFTNESS] [--absolute]
+                     [--cohesion-softness COHESION_SOFTNESS]
+                     [--cohesion-size {auto,fitted,given}] [--absolute]
                      [--size-prior SIZE_PRIOR] [--albedo-prior ALBEDO_PRIOR]
                      [--taxonomy TAXONOMY] [--g-prior G_PRIOR]
                      [--fink {ztf,lsst,off}] [--fink-pole-prior]
@@ -129,6 +130,7 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 | `--density`&nbsp;<code>DENSITY</code> | `1700.0` | bulk density (kg/m^3) |
 | `--friction-angle`&nbsp;<code>FRICTION_ANGLE</code> | `90.0` | internal friction angle (deg); 90 = conservative limit (their eq. 24) |
 | `--cohesion-softness`&nbsp;<code>COHESION_SOFTNESS</code> | `0.1` | width of the soft limit in ln(sigma_req / cohesion_max) |
+| `--cohesion-size`&nbsp;<code>COHESION_SIZE</code> | `auto` | diameter for the cohesion limit and report: 'fitted' = the volume-equivalent diameter fitted in absolute mode; 'given' = --diameter-km / --H / --size-from-H; 'auto' (default) = fitted with --absolute, else given One of `auto`, `fitted`, `given`. |
 
 ## Absolute photometry and size (--absolute)
 
@@ -153,4 +155,4 @@ Requires a finished global run (run_inversion.py) in --global-dir, or explicit -
 | `--gpu-mem-fraction`&nbsp;<code>GPU_MEM_FRACTION</code> | – | cap the GPU memory fraction per process (sets XLA_PYTHON_CLIENT_MEM_FRACTION) |
 | `--gpu-preallocate` | off | re-enable JAX's default GPU preallocation (off by default) |
 
-<small>66 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>67 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

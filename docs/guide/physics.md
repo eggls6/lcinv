@@ -42,7 +42,7 @@ with \(\omega_\alpha^2\) the self-gravity term (their eq. 16) and friction angle
 default \(\phi = 90°\) is their conservative eq. 24. Their estimate for fine-regolith rubble
 piles is about 25 Pa.
 
-- `--diameter-km` alone reports the required cohesion of the posterior shapes
+- With a diameter, the required cohesion of the posterior shapes is reported
   (`summary["cohesion"]`).
 - `--cohesion-max S` adds a soft constraint
   \(\ln g = -\tfrac12\big(\max(0, \ln(\sigma_\mathrm{req}/S))/0.1\big)^2\) to the model: convex from
@@ -50,6 +50,24 @@ piles is about 25 Pa.
   from the equivalent ellipsoid of the two lobes. It acts like an observation "the body holds
   together with cohesion at most S", enters every model's evidence the same way, and keeps model
   comparisons fair.
+
+### Which diameter
+
+In absolute mode (`--absolute`, the default of `run_target.py`) the cohesion limit and report use
+the diameter fitted to the photometry, so no `--diameter-km` is needed:
+
+- **in the limit**, the volume-equivalent diameter at every likelihood evaluation: the posterior
+  mean of \(\ln D\) given the current shape (global layer: \(D_\mathrm{eff}\) converted with the
+  shape's \(D_\mathrm{eff}/D_\mathrm{vol}\); hybrid layer: \(D_\mathrm{vol}\) directly). A shape
+  that would need a smaller or larger body to fit the absolute magnitudes is judged at that size;
+- **in the report**, one posterior draw of \(D_\mathrm{vol}\) per shape, so the required cohesion
+  carries the size uncertainty. `summary["cohesion"]` then gives the diameter percentiles and
+  `diameter_source: "fitted (D_vol posterior)"`.
+
+`--cohesion-size` chooses explicitly: `fitted` (needs `--absolute`), `given` (`--diameter-km`,
+`--H` or `--size-from-H`, also in absolute mode), or `auto` (default: fitted with `--absolute`,
+otherwise given). The contact-binary model has no absolute mode and always uses the given
+diameter.
 
 If no shape can satisfy the limit at the fitted period, the evidence drops sharply. That says the
 diameter must be smaller or the body is monolithic: 566130 at 0.18 h would need about 400 Pa as a
@@ -60,14 +78,16 @@ python run_inversion.py data/X.csv ... --diameter-km 0.35 --density 1700 --cohes
 python run_hybrid.py    data/X.csv ... --diameter-km 0.35 --cohesion-max 25
 python run_binary.py --global-dir ... --diameter-km 0.35 --cohesion-max 25
 python batch_shapes.py targets.csv --cohesion-max 25     # uses the size estimate per target
+python run_target.py 45 --cohesion-max 25                # absolute mode: the fitted diameter
 ```
 
 | Option | Default | Effect |
 |---|---|---|
 | `--diameter-km` | none | volume-equivalent diameter; enables the cohesion report |
+| `--cohesion-size` | auto | `fitted` diameter (absolute mode), `given`, or `auto` (fitted with `--absolute`) |
 | `--H`, `--albedo` | none, 0.15 | diameter from H when `--diameter-km` is not given |
 | `--size-from-H` | off | look up H in the SBDB |
 | `--density` | 1700 kg/m³ | bulk density |
 | `--friction-angle` | 90° | internal friction angle |
-| `--cohesion-max` | none | soft limit in Pa (needs a diameter) |
+| `--cohesion-max` | none | soft limit in Pa (needs a diameter, given or fitted) |
 | `--cohesion-softness` | 0.1 | width of the soft limit in \(\ln(\sigma_\mathrm{req}/S)\) |

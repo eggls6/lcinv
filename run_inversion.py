@@ -155,6 +155,8 @@ def parse(argv=None):
                    help="with --resume: continue sampling for this many calls before adding live points")
     p.add_argument("--n-post", type=int, default=150, help="posterior draws for shapes/curves")
     p.add_argument("--n-obj", type=int, default=30, help="posterior shape OBJ files to write")
+    p.add_argument("--n-inertia", type=int, default=100,
+                   help="posterior shapes for the principal-axis check (uniform density); 0 = off")
     a = p.parse_args(argv)
     if a.absolute:
         _pp.exclude_thermal(a)
@@ -284,8 +286,9 @@ def main():
                         c_lambert=a.c_lambert, fit_cl=a.fit_cl, cohesion=cohesion.spec_from_args(a),
                         fit_tau=a.fit_tau, absolute=spec, linear_solver=a.linear_solver)
     if M.cohesion:
+        dtxt = "fitted D_vol" if M.cohesion.get("fitted") else f"D = {M.cohesion['diameter_km']:g} km"
         print(f"cohesion limit: shapes needing more than {a.cohesion_max:g} Pa are penalised "
-              f"(D = {a.diameter_km:g} km, rho = {a.density:g} kg/m^3, friction angle {a.friction_angle:g} deg)")
+              f"({dtxt}, rho = {a.density:g} kg/m^3, friction angle {a.friction_angle:g} deg)")
     if M.Q > 1 or np.any(D["exptime"] > 0):
         print(f"exposure smearing: T = {np.median(D['exptime']):.1f} s (median), rotation swept "
               f"{np.degrees(2 * np.pi * np.median(D['exptime']) / (P0 * 3600)):.1f} deg, {M.Q} node(s) per exposure")
@@ -327,15 +330,22 @@ def main():
                  comment=f"max-likelihood sample: lambda={theta_ml[0]:.2f} beta={theta_ml[1]:.2f} "
                          f"P={theta_ml[2]:.6f} h, rotational phase 0 at t_ref JD {M.t_ref:.6f}\n"
                          "body frame: z = spin axis; volume normalised to 1")
-    draw_verts = []
-    for k in range(min(a.n_obj, len(ens["c_draw"]))):
+    draw_verts, inertia_checks = [], []
+    for k in range(min(max(a.n_obj, a.n_inertia), len(ens["c_draw"]))):
         A = np.asarray(M.areas(np.asarray(ens["c_draw"][k])))
         v, f = mk.reconstruct(M.normals_np, A)
+        if k < a.n_inertia:
+            inertia_checks.append(mk.principal_axis_check(mk.mass_properties(v, f, convex=True)[2]))
+        if k >= a.n_obj:
+            continue
         draw_verts.append(v)
         th = ens["theta"][k]
         mk.write_obj(os.path.join(a.outdir, "shapes", f"shape_post_{k:03d}.obj"), v, f,
                      comment=f"posterior draw {k}: lambda={th[0]:.2f} beta={th[1]:.2f} "
                              f"P={th[2]:.6f} h, phase 0 at t_ref JD {M.t_ref:.6f}")
+    inertia = mk.inertia_summary(inertia_checks, mk.principal_axis_check(mk.mass_properties(v_ml, f_ml, convex=True)[2]))
+    if inertia:
+        print(mk.format_inertia(inertia))
     dims = np.array([np.sort(mk.dimensions(v))[::-1] for v in draw_verts])
 
     # 6. figures ---------------------------------------------------------------------------
@@ -393,10 +403,17 @@ def main():
     coh = None
     rspec = cohesion.report_spec(a)
     if rspec:
-        ax = cohesion.semi_axes_from_ratios(rspec["diameter_km"], np.asarray(ens["ab"]),
-                                            np.maximum(np.asarray(ens["bc"]), 1.0))
+        D_draw = None
+        if rspec.get("fitted"):       # one draw of ln D_eff per shape (as in the absolute summary) -> D_vol
+            from lcinv import absphot as _ap
+            rng_d = np.random.default_rng(11)
+            lnD = np.array([_ap.draw_gamma(rng_d, np.asarray(b), np.asarray(A_))[0][0]
+                            for b, A_ in zip(ens["gamma"], ens["Aprec"])])
+            D_draw = np.exp(lnD - np.asarray(ens["ln_k"]))
+        ax = cohesion.semi_axes_from_ratios(D_draw if D_draw is not None else rspec["diameter_km"],
+                                            np.asarray(ens["ab"]), np.maximum(np.asarray(ens["bc"]), 1.0))
         sig = cohesion.required_cohesion(*ax, np.asarray(ens["theta"])[:, 2], rspec["density"], rspec["friction_deg"])
-        coh = cohesion.summarise(sig, rspec)
+        coh = cohesion.summarise(sig, rspec, D_km=D_draw)
     if coh and coh.get("required_cohesion_Pa"):
         print(f"required cohesion (Sanchez & Scheeres 2014): {coh['required_cohesion_Pa'][1]:.3g} Pa "
               f"[{coh['required_cohesion_Pa'][0]:.3g}, {coh['required_cohesion_Pa'][2]:.3g}]")
@@ -437,7 +454,7 @@ def main():
                        chi2_per_point=q(ens["chi2"] / len(D["t"])),
                        **({"c_lambert": q(np.exp(post[:, 4]))} if a.fit_cl else {}),
                        **({"tau0": q(np.exp(post[:, M.i_tau]))} if a.fit_tau else {})),
-        fit_quality=fq, cohesion=coh, model="convex", data_fingerprint=fitstats.data_fingerprint(D),
+        fit_quality=fq, cohesion=coh, inertia=inertia, model="convex", data_fingerprint=fitstats.data_fingerprint(D),
         absolute=absolute, absolute_priors=spec.to_dict() if spec is not None else None,
         clipped_epochs=clipped,
         line_of_sight_lonlat=[float(los_l), float(los_b)],

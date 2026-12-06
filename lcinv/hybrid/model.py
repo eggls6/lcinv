@@ -131,6 +131,8 @@ class LocalModel:
             absolute = absphot.AbsSpec.from_dict(absolute)
         self.abs = absolute
         self.linear_solver = absphot.check_solver(linear_solver)
+        if cohesion and cohesion.get("fitted") and absolute is None:
+            raise ValueError("a cohesion limit with the fitted diameter needs absolute mode")
         self.F = field
         self.cohesion = cohesion     # None or dict (lcinv.cohesion.spec_from_args)
         self.k = field.k
@@ -370,26 +372,32 @@ class LocalModel:
         lp += -0.5 * jnp.sum(z ** 2) - 0.5 * self.k * jnp.log(2 * jnp.pi)
         return lp
 
-    def physical_logprior(self, x):
+    def physical_logprior(self, x, eta=None):
         """Physical log prior: principal-axis rotation, weak convexity and, if set, the cohesion
-        limit.
+        limit. `eta`: the linear parameters at x (absolute mode: ``eta[0] = ln D_vol``), needed for
+        a cohesion limit with the fitted diameter.
         """
         a = self.coeffs(x)
         lp = self.F.inertia_logprior(a) + self.F.convexity_logprior(a)
         if self.cohesion is not None:
             from lcinv import cohesion as _co
-            lp = lp - _co.penalty_jax(self.required_cohesion_jax(x), self.cohesion["sigma_max"],
+            D_km = None
+            if self.cohesion.get("fitted"):
+                if eta is None:
+                    eta = self.loglike_terms(x)[2]
+                D_km = jnp.exp(eta[0])
+            lp = lp - _co.penalty_jax(self.required_cohesion_jax(x, D_km=D_km), self.cohesion["sigma_max"],
                                       self.cohesion["softness"])
         return lp
 
-    def required_cohesion_jax(self, x, spec=None):
+    def required_cohesion_jax(self, x, spec=None, D_km=None):
         """Cohesion (Pa) needed by the equivalent ellipsoid of the shape (principal moments of
-        inertia), Sanchez & Scheeres (2014) eq. 23."""
+        inertia), Sanchez & Scheeres (2014) eq. 23; `D_km` overrides the spec's diameter."""
         from lcinv import cohesion as _co
         spec = spec or self.cohesion
         _, _, I = self.F.mass_properties(self.coeffs(x))
         w = jnp.linalg.eigvalsh(0.5 * (I + I.T))
-        A, B, C = _co.ellipsoid_from_moments_jax(w[0], w[1], w[2], spec["diameter_km"])
+        A, B, C = _co.ellipsoid_from_moments_jax(w[0], w[1], w[2], spec["diameter_km"] if D_km is None else D_km)
         P = self.P0 + self.sP * x[2]
         return jnp.clip(_co.required_cohesion_jax(A, B, C, P, spec["density"], spec["friction_deg"]), 0.0, None)
 
@@ -424,8 +432,8 @@ class LocalModel:
         return q
 
     def _logdensity(self, x):
-        point, corr, _, _ = self.loglike_terms(x)
-        return jnp.sum(point) + corr + self.logprior(x) + self.physical_logprior(x)
+        point, corr, eta, _ = self.loglike_terms(x)
+        return jnp.sum(point) + corr + self.logprior(x) + self.physical_logprior(x, eta)
 
     # ------------------------------------------------------------------ initial points
     def initial_points(self, n_starts=4, ln_sigma=np.log(0.15), ln_ell=np.log(3.0), amp=0.25, c_l0=None):

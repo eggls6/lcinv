@@ -38,7 +38,8 @@ python run_inversion.py [-h] [--designation DESIGNATION] [--location LOCATION]
                         [--cohesion-max PA] [--diameter-km DIAMETER_KM]
                         [--H H] [--albedo ALBEDO] [--size-from-H]
                         [--density DENSITY] [--friction-angle FRICTION_ANGLE]
-                        [--cohesion-softness COHESION_SOFTNESS] [--absolute]
+                        [--cohesion-softness COHESION_SOFTNESS]
+                        [--cohesion-size {auto,fitted,given}] [--absolute]
                         [--size-prior SIZE_PRIOR]
                         [--albedo-prior ALBEDO_PRIOR] [--taxonomy TAXONOMY]
                         [--g-prior G_PRIOR] [--fink {ztf,lsst,off}]
@@ -50,7 +51,7 @@ python run_inversion.py [-h] [--designation DESIGNATION] [--location LOCATION]
                         [--gpu-preallocate] [--worker-device {cpu,gpu,auto}]
                         [--worker-threads WORKER_THREADS] [--resume]
                         [--extra-calls EXTRA_CALLS] [--n-post N_POST]
-                        [--n-obj N_OBJ]
+                        [--n-obj N_OBJ] [--n-inertia N_INERTIA]
                         lc [lc ...]
 ```
 
@@ -131,6 +132,7 @@ Steps
 | `--extra-calls`&nbsp;<code>EXTRA_CALLS</code> | `0` | with --resume: continue sampling for this many calls before adding live points |
 | `--n-post`&nbsp;<code>N_POST</code> | `150` | posterior draws for shapes/curves |
 | `--n-obj`&nbsp;<code>N_OBJ</code> | `30` | posterior shape OBJ files to write |
+| `--n-inertia`&nbsp;<code>N_INERTIA</code> | `100` | posterior shapes for the principal-axis check (uniform density); 0 = off |
 
 ## Exposure smearing
 
@@ -166,6 +168,7 @@ Steps
 | `--density`&nbsp;<code>DENSITY</code> | `1700.0` | bulk density (kg/m^3) |
 | `--friction-angle`&nbsp;<code>FRICTION_ANGLE</code> | `90.0` | internal friction angle (deg); 90 = conservative limit (their eq. 24) |
 | `--cohesion-softness`&nbsp;<code>COHESION_SOFTNESS</code> | `0.1` | width of the soft limit in ln(sigma_req / cohesion_max) |
+| `--cohesion-size`&nbsp;<code>COHESION_SIZE</code> | `auto` | diameter for the cohesion limit and report: 'fitted' = the volume-equivalent diameter fitted in absolute mode; 'given' = --diameter-km / --H / --size-from-H; 'auto' (default) = fitted with --absolute, else given One of `auto`, `fitted`, `given`. |
 
 ## Absolute photometry and size (--absolute)
 
@@ -192,4 +195,4 @@ Steps
 | `--worker-device`&nbsp;<code>WORKER_DEVICE</code> | `cpu` | JAX platform of the likelihood pool workers (default cpu; with gpu, all workers share one GPU without preallocation) One of `cpu`, `gpu`, `auto`. |
 | `--worker-threads`&nbsp;<code>WORKER_THREADS</code> | `1` | threads per CPU pool worker (default 1; npool x threads should not exceed the number of physical cores) |
 
-<small>85 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>87 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
