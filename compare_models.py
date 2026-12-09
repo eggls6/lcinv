@@ -31,6 +31,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lcinv import jsonio  # noqa: E402
 from lcinv import rebuild, fitstats  # noqa: E402
 
 LAPLACE_SYS = 2.0
@@ -55,7 +56,7 @@ def _store(path, _replace=None, **kw):
         s = _replace if _replace is not None else json.load(open(path))
         s.update(kw)
         with open(path + ".tmp", "w") as f:
-            json.dump(s, f, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o))
+            jsonio.dump(s, f, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o))
         os.replace(path + ".tmp", path)
     except Exception as e:  # noqa: BLE001 - caching only
         print(f"note: could not update {path} ({e})", file=sys.stderr)
@@ -351,7 +352,7 @@ def write(out, rows, best, lines, ref):
             w.writerow({**{h: x[k] for k, h in COLS}, "folder": r["folder"]})
     clean = lambda o: o.item() if hasattr(o, "item") else (None if isinstance(o, float) and not np.isfinite(o) else str(o))
     with open(out + ".json", "w") as f:
-        json.dump(dict(rows=rows_all, best=best["label"], recommendation=lines, data_fingerprint=ref), f, indent=1,
+        jsonio.dump(dict(rows=rows_all, best=best["label"], recommendation=lines, data_fingerprint=ref), f, indent=1,
                   default=clean)
     return "\n".join(md)
 

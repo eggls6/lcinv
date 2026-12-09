@@ -35,6 +35,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lcinv import jsonio  # noqa: E402
 from lcinv import rebuild  # noqa: E402
 
 
@@ -240,7 +241,7 @@ def finish(outdir, rows, meta):
                note="ln Z includes the Occam penalty of each setting's shape coefficients; differences "
                     "are meaningful, absolute values are not")
     with open(os.path.join(outdir, "complexity_scan.json"), "w") as f:
-        json.dump(out, f, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o))
+        jsonio.dump(out, f, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o))
     plot(os.path.join(outdir, "fig_complexity.png"), rows)
     print(f"\nrecommendation: {rec['text']}")
     print(f"-> {os.path.join(outdir, 'complexity_scan.json')}, fig_complexity.png")

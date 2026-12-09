@@ -12,6 +12,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+from lcinv import jsonio
 from lcinv import setup_data
 from lcinv.plots import _style, BAND_COL, INK, MUTE
 
@@ -236,4 +237,4 @@ def write_summary(path, summary):
             return o.tolist()
         raise TypeError(type(o))
     with open(path, "w") as f:
-        json.dump(summary, f, indent=2, default=conv)
+        jsonio.dump(summary, f, indent=2, default=conv)

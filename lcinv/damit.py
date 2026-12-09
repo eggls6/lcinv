@@ -41,6 +41,7 @@ from html import unescape
 
 import numpy as np
 import pandas as pd
+from lcinv import jsonio
 
 BASE = os.environ.get("LCINV_DAMIT_URL", "https://damit.cuni.cz/projects/damit")
 AU_LIGHT_DAYS = 149597870.700 / 299792.458 / 86400.0      # light time for 1 au [d]
@@ -453,8 +454,8 @@ def fetch_all(target, outdir="data/damit", refresh=False, dense_err=0.01, sparse
     for lc in lcs:
         for r in lc["references"]:
             refs.setdefault(r["label"], r.get("bibcode"))
-    json.dump(models, open(os.path.join(d, "models.json"), "w"), indent=1)
-    json.dump(refs, open(os.path.join(d, "references.json"), "w"), indent=1, ensure_ascii=False)
+    jsonio.dump(models, open(os.path.join(d, "models.json"), "w"), indent=1)
+    jsonio.dump(refs, open(os.path.join(d, "references.json"), "w"), indent=1, ensure_ascii=False)
     kinds = pd.Series([lightcurve_kind(lc["points"]) for lc in lcs]).value_counts().to_dict()
     summ = dict(target=str(target), damit_asteroid_id=ast_id, label=asteroid_label(row), designation=desig,
                 n_lightcurves=len(lcs), lightcurve_kinds=kinds, n_points_all=int(sum(len(l["points"]) for l in lcs)),
@@ -467,7 +468,7 @@ def fetch_all(target, outdir="data/damit", refresh=False, dense_err=0.01, sparse
                 files=dict(lightcurves=os.path.join(d, "lightcurves_lcinv.csv"),
                            lightcurves_all=os.path.join(d, "lightcurves_all_lcinv.csv"),
                            models=os.path.join(d, "models.json"), references=os.path.join(d, "references.json")))
-    json.dump(summ, open(os.path.join(d, "damit_summary.json"), "w"), indent=1, ensure_ascii=False)
+    jsonio.dump(summ, open(os.path.join(d, "damit_summary.json"), "w"), indent=1, ensure_ascii=False)
     log(f"[damit] {summ['label']}: {len(lcs)} lightcurves ({kinds}), {summ['n_points_kept']} points kept, "
         f"{len(models)} model(s) -> {d}")
     return summ

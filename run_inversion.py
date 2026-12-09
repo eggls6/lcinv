@@ -19,6 +19,7 @@ Steps
 """
 import sys
 
+from lcinv import jsonio  # noqa: E402
 from lcinv import jaxenv
 
 jaxenv.early_setup(sys.argv, host_devices_flag=None)  # before anything imports JAX
@@ -277,6 +278,13 @@ def main():
         tumbling.plot(os.path.join(a.outdir, "fig_second_period.png"), tumb)
         tumb = {k: v for k, v in tumb.items() if k != "scan"}
     range_warn = [] if a.search_window else per.range_warnings(P, chi2, nu, a.pmin, ref["red_chi2"])
+    n_par_fourier = int(np.max(D["band_idx"])) + 2 + 2 * a.harmonics
+    if len(D["t"]) < 3 * n_par_fourier:
+        range_warn = range_warn + [
+            f"only {len(D['t'])} points for a {n_par_fourier}-parameter Fourier fit ({a.harmonics} harmonics, "
+            f"{int(np.max(D['band_idx'])) + 1} groups): the periodogram can fit noise at many periods, so the "
+            "period and amplitude may be spurious; prefer a literature period (--period with "
+            "--search-window) or fewer harmonics (--harmonics 2 or 3)"]
     P0 = a.period if a.period else ref["P"]
     sP = a.period_sigma if a.period_sigma else 0.5 * (ref["P_hi"] - ref["P_lo"])
     print(f"period {ref['P']:.5f} h (Delta chi2=1: +-{ref['sigma']:.5f}; threshold half-width {sP:.5f}); "
@@ -479,7 +487,7 @@ def main():
         line_of_sight_lonlat=[float(los_l), float(los_b)],
         runtime_s=time.time() - T0)
     with open(os.path.join(a.outdir, "summary.json"), "w") as f:
-        json.dump(summary, f, indent=2)
+        jsonio.dump(summary, f, indent=2)
     sampler.save(os.path.join(a.outdir, "nested_results.pkl"), samples=res.samples, logwt=res.logwt,
                  logl=res.logl, logz=res.logz, logzerr=res.logzerr, post=post, args=vars(a),
                  ensemble={k: v for k, v in ens.items()})

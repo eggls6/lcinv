@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.12
+
+### Fixed
+
+- `summary.json` could contain `NaN`, which is not valid JSON (browsers, `jq` and strict
+  parsers reject the file). All JSON outputs now go through `lcinv.jsonio.dump`, which writes
+  non-finite numbers as `null`.
+- Second-period check with few points: the combination-frequency model could have more
+  parameters than data points (41 points in 2015 BM510), giving `rms_2d = NaN`. The combination
+  order is now lowered to leave degrees of freedom, the cross test is skipped when even the lowest
+  order does not fit (the message says that tumbling is then not excluded), and the check returns
+  `not_tested` when the points do not support a second period at all.
+
+### Added
+
+- A period-search warning when there are fewer than three points per parameter of the Fourier
+  fit: the period and amplitude may then be spurious.
+
 ## 0.3.11
 
 ### Fixed

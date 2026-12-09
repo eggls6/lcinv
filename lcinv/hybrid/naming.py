@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import sys
+from lcinv import jsonio
 
 
 def name(k):
@@ -98,7 +99,7 @@ def migrate(outdir, dry_run=False):
             print("summary_hybrid.json: modes -> spin_states")
             if not dry_run:
                 with open(sp, "w") as fh:
-                    json.dump(s, fh, indent=2)
+                    jsonio.dump(s, fh, indent=2)
     return moves
 
 

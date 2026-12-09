@@ -34,6 +34,7 @@ import sys
 import pandas as pd
 
 import batch_shapes as bs
+from lcinv import jsonio  # noqa: E402
 
 
 def parse(argv=None):
@@ -157,7 +158,7 @@ def main(argv=None):
                damit_folder=info.get("damit_folder", ""))
     df = pd.DataFrame([row])
     os.makedirs(os.path.join(a.outroot, name), exist_ok=True)
-    json.dump(info, open(os.path.join(a.outroot, name, "target.json"), "w"), indent=1, default=str)
+    jsonio.dump(info, open(os.path.join(a.outroot, name, "target.json"), "w"), indent=1, default=str)
     res = bs.run_batch(df, outroot=a.outroot, data_column="file", data_pattern=(), period_factor=1.0,
                        window=a.window, blind_search=True, download=False, damit=a.damit,
                        damit_dir=ddir, absolute=a.absolute, hybrid=a.hybrid, binary=a.binary,

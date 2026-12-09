@@ -75,6 +75,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 import pandas as pd
 
+from lcinv import jsonio  # noqa: E402
 from lcinv import progress as _progress
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -583,7 +584,7 @@ def process(row, cfg, pos=None):
     rec["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
     if not cfg["dry_run"]:
         with open(status_path, "w") as f:
-            json.dump({k: v for k, v in rec.items() if k != "log_tail"}, f, indent=2, default=str)
+            jsonio.dump({k: v for k, v in rec.items() if k != "log_tail"}, f, indent=2, default=str)
     print(f"[{row['num']}] {rec['status']}" + (f": {rec.get('error', '')[:200]}" if rec["status"] == "failed" else ""),
           flush=True)          # also with --quiet: the outcome of every target
     rec.update(collect(row, tdir, cfg))

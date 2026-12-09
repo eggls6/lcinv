@@ -19,6 +19,7 @@ check_convergence.py works on the folder; --replot rebuilds the products of an e
 """
 import sys
 
+from lcinv import jsonio  # noqa: E402
 from lcinv import jaxenv
 
 jaxenv.early_setup(sys.argv, host_devices_flag=None)  # before anything imports JAX
@@ -317,7 +318,7 @@ def products(a, D, M, res, prior, pspec, clipped, gs, T0):
                       smear_nodes=M.Q, global_dir=a.global_dir),
         runtime_s=time.time() - T0)
     with open(os.path.join(a.outdir, "summary.json"), "w") as f:
-        json.dump(summary, f, indent=2)
+        jsonio.dump(summary, f, indent=2)
     viewer(a, D, M, th_ml, post, pick, obj_v, v_ml, f_ml, summary)
     print(json.dumps(summary["posterior"], indent=1))
     return summary

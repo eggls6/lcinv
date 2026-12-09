@@ -13,6 +13,7 @@ import json
 import os
 
 import numpy as np
+from lcinv import jsonio  # noqa: E402
 from lcinv import ades
 
 from lcinv import sampler
@@ -75,7 +76,7 @@ def main():
                ess=ess, ess_fraction=ess / len(post), dlnL_std=float(np.std(lw)),
                coarse=pole_summary(post, np.ones(len(post))), fine=pole_summary(post, w))
     with open(os.path.join(a.outdir, "resolution_check.json"), "w") as f:
-        json.dump(res, f, indent=2)
+        jsonio.dump(res, f, indent=2)
     print(json.dumps(res, indent=1))
 
 

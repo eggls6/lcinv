@@ -121,3 +121,22 @@ def test_fast_rotator_second_period():
     assert c1["verdict"] == "none"                     # the old fixed 1 h limit misses it
     c2 = tb.check(t, m, np.full(N, 0.01), g, np.full(N, 8.0), 0.4, K1=3, K2=2, pmin_h=5.0, pmax_h=2.0)
     assert c2["verdict"] == "not_tested"
+
+
+def test_few_points_no_nan_and_strict_json(tmp_path):
+    """41 points in 5 groups with 6 harmonics (2015 BM510): the 2D model would have more
+    parameters than points. Its order is lowered (or the test skipped), and nothing is NaN."""
+    from lcinv import jsonio
+    rng = np.random.default_rng(4)
+    t = np.sort(2457040.0 + np.r_[[rng.uniform(n, n + 0.1, 7) for n in (0, 2, 5, 8, 11, 13)]].ravel())[:41]
+    N = len(t)
+    g = np.arange(N) % 5
+    m = 0.3 * np.cos(2 * np.pi * 24 / 0.0562 * (t - t[0])) + rng.normal(0, 0.1, N)
+    c = tb.check(t, m, np.full(N, 0.1), g, np.full(N, 25.0), 0.0562, K1=6, K2=4, window="all")
+    vals = [v for v in c.values() if isinstance(v, float)]
+    assert all(np.isfinite(vals))
+    assert c["verdict"] in ("not_tested", "none", "second_period")
+    p = tmp_path / "s.json"
+    with open(p, "w") as fh:
+        jsonio.dump(dict(a=float("nan"), b=[np.float64(np.inf), 1.0], c=np.arange(2)), fh)
+    assert json.loads(p.read_text()) == dict(a=None, b=[None, 1.0], c=[0, 1])

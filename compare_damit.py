@@ -24,6 +24,7 @@ import json
 import os
 
 import numpy as np
+from lcinv import jsonio  # noqa: E402
 
 
 def _vec(lam, bet):
@@ -139,7 +140,7 @@ def main(argv=None):
     out = dict(run=a.run, run_kind=post["kind"], lcinv_best=list(map(float, post["best"])),
                lcinv_P_h=[float(x) for x in np.percentile(post["P"], [16, 50, 84])],
                lcinv_absolute=post.get("absolute"), models=rows, residuals=res)
-    json.dump(out, open(os.path.join(a.run, "compare_damit.json"), "w"), indent=1)
+    jsonio.dump(out, open(os.path.join(a.run, "compare_damit.json"), "w"), indent=1)
     conv = (post["summary"].get("convergence") or {}).get("verdict") if post["kind"] == "convex" else None
     warn = ([f"**Warning:** the lcinv run is not converged ({conv}); see check_convergence.py.", ""]
             if conv and conv != "ok" else [])
