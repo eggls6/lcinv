@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.8
+
+### Fixed
+
+- `epoch outside the Horizons tables` after a long run: a cached heliocentric table was reused
+  when it covered the emission times but not the reception times of new observations. The cache
+  is now checked at both, and a cache that misses epochs is extended with queries for the missing
+  windows only (instead of being queried again in full).
+- Horizons `Unknown target (2015BM510)`: provisional designations written without the space
+  (`2015BM510`, `2015_BM510`, `2040P-L`) are now unpacked to `2015 BM510` for Horizons, SsODNet,
+  Fink and DAMIT.
+
+### Changed
+
+- Horizons query windows longer than 180 days are split (Horizons limits table length).
+- Tables that do not cover all epochs raise `lcinv.ephem.HorizonsCoverageError`, which names the
+  missing epochs; a station whose ephemeris does not cover its epochs (e.g. a spacecraft whose
+  ephemeris ends) falls back to the geocentre, without mixing observers in one cache file.
+
 ## 0.3.7
 
 ### Added

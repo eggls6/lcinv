@@ -29,7 +29,7 @@ To import `lcinv` from anywhere, also install the package itself in editable mod
 Check the installation:
 
 ```bash
-python -c "import lcinv; print(lcinv.__version__)"     # 0.3.7
+python -c "import lcinv; print(lcinv.__version__)"     # 0.3.8
 python run_inversion.py --help | head -5
 python -m pytest tests -q                              # the test suite, about 2 minutes
 ```
@@ -103,6 +103,17 @@ Horizons queries fail or time out
 :   Check network access, then rerun: finished queries are cached and not repeated. For ADES
     data, `--observer local` needs only the heliocentric table (one query instead of one per
     station).
+
+`epoch(s) outside the Horizons tables` or `Horizons vectors ... do not cover`
+:   Since 0.3.8 cached Horizons tables are extended automatically when new observations need
+    epochs they do not cover, and a station whose ephemeris ends (e.g. a spacecraft) falls back
+    to the geocentre. If the message still appears, delete the target's cached
+    `horizons_<designation>_*.csv` files in the cache folder and rerun; the message names the
+    epochs that are missing.
+
+`Unknown target (...)` from Horizons
+:   Write provisional designations with a space (`2015 BM510`) or packed (`K15Bp0M`); since 0.3.8
+    `2015BM510` and `2015_BM510` are accepted too.
 
 `--designation is required for non-ADES lightcurves`
 :   Plain lightcurve files carry no designation; pass `--designation`. ADES files, the standard

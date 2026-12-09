@@ -130,3 +130,67 @@ def test_topo_station_fallbacks(tmp_path, monkeypatch, capsys):
     with pytest.raises(ConnectionError):
         ephem.get_topo_station("45", jd, "XXX", cache_dir=str(tmp_path))
     assert "not a Horizons site" in capsys.readouterr().out
+
+
+def test_unpack_designation_without_space():
+    from lcinv.ephem import unpack_designation as u
+    assert u("2015BM510") == "2015 BM510"
+    assert u("2015_BM510") == "2015 BM510"
+    assert u("2015 BM510") == "2015 BM510"
+    assert u("2003QN21") == "2003 QN21"
+    assert u("1999AA") == "1999 AA"
+    assert u("2040P-L") == "2040 P-L" and u("2040 P-L") == "2040 P-L"
+    assert u("K03Q21N") == "2003 QN21" and u("287689") == "287689"
+
+
+def _fake_vectors(calls, cover=None):
+    import numpy as np
+    import pandas as pd
+
+    def fake(target, location, start, stop, step):
+        from astropy.time import Time
+        calls.append((location, start, stop))
+        a, b = Time(start, scale="tdb").jd, Time(stop, scale="tdb").jd
+        if cover is not None and location in cover:
+            a, b = max(a, cover[location][0]), min(b, cover[location][1])
+        t = np.arange(a, b, 1 / 24)
+        return pd.DataFrame(dict(jd_tdb=t, x=1.0 + 0 * t, y=0.0 * t, z=0.0 * t))
+    return fake
+
+
+def test_horizons_cache_is_extended_not_requeried(tmp_path, monkeypatch):
+    import numpy as np
+    from lcinv import ephem
+    calls = []
+    monkeypatch.setattr(ephem, "_horizons_vectors", _fake_vectors(calls))
+    jd1 = np.array([2460000.3, 2460000.4, 2460010.2])
+    ephem.get_helio("X", jd1, cache_dir=str(tmp_path))
+    n1 = len(calls)
+    jd2 = np.r_[jd1, 2460000.93, 2460050.5]          # 0.93: emission time cached, reception not (the 0.3.7 bug)
+    h = ephem.get_helio("X", jd2, cache_dir=str(tmp_path))
+    assert len(calls) - n1 == 2                       # only the new windows
+    tt = jd2 + ephem.utc_to_tdb_days(jd2)
+    assert ephem.SegmentSpline(h).covers(tt).all() and ephem.SegmentSpline(h).covers(tt - 0.05).all()
+    n2 = len(calls)
+    ephem.get_helio("X", jd2, cache_dir=str(tmp_path))
+    assert len(calls) == n2                           # fully cached
+
+
+def test_long_windows_are_split_and_coverage_checked(tmp_path, monkeypatch):
+    import numpy as np
+    import pytest
+    from lcinv import ephem
+    calls = []
+    monkeypatch.setattr(ephem, "_horizons_vectors", _fake_vectors(calls))
+    jd = 2460000.5 + np.arange(0, 400, 1.0)           # nightly for 400 d: one long window
+    ephem.get_helio("Y", jd, cache_dir=str(tmp_path))
+    assert len(calls) == 3                            # split at MAX_WINDOW_DAYS = 180
+    # a spacecraft ephemeris that ends: coverage error, station falls back to the geocentre
+    calls.clear()
+    monkeypatch.setattr(ephem, "_horizons_vectors",
+                        _fake_vectors(calls, cover={"C51": (0, 2460100.0), "500@-163": (0, 2460100.0)}))
+    with pytest.raises(ephem.HorizonsCoverageError):
+        ephem.get_topo("Y", jd, location="C51", cache_dir=str(tmp_path / "a"))
+    topo, used = ephem.get_topo_station("Y", jd, "C51", cache_dir=str(tmp_path / "b"))
+    assert used == "500"
+    assert ephem.SegmentSpline(topo).covers(jd + ephem.utc_to_tdb_days(jd)).all()

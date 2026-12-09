@@ -102,8 +102,11 @@ class SegmentSpline:
         for a, b, f in self.parts:
             m = (tt >= a) & (tt <= b)
             out[m] = f(tt[m])
-        if np.isnan(out).any():
-            raise ValueError("epoch outside the Horizons tables (refresh the cache)")
+        bad = np.isnan(out).any(axis=1)
+        if bad.any():
+            raise HorizonsCoverageError(
+                f"{bad.sum()} epoch(s) outside the Horizons tables (JD TDB {tt[bad].min():.4f} to "
+                f"{tt[bad].max():.4f}); delete the cached horizons_*.csv files of this target and rerun")
         return out
 
 
@@ -124,6 +127,13 @@ def unpack_designation(des):
     des = str(des).strip()
     if des.isdigit():
         return des
+    # unpacked provisional designation written without the space: 2015BM510, 2015_BM510 -> 2015 BM510
+    m = re.fullmatch(r"(\d{4})[_ ]?([A-HJ-Y][A-HJ-Z]\d*)", des)
+    if m:
+        return f"{m.group(1)} {m.group(2)}"
+    m = re.fullmatch(r"(\d{4})[_ ]?(P-L|T-[123])", des)          # survey designations, 2040 P-L
+    if m:
+        return f"{m.group(1)} {m.group(2)}"
     m = re.fullmatch(r"([IJK])(\d\d)([A-HJ-Y])([0-9A-Za-z])(\d)([A-HJ-Z])", des)
     if not m:
         return des
@@ -153,11 +163,28 @@ def _horizons_vectors(target, location, start_tdb, stop_tdb, step):
                          "z": np.asarray(tab["z"], float)})
 
 
+#: Longest window per Horizons query [d]; longer windows are split (Horizons limits table length).
+MAX_WINDOW_DAYS = 180.0
+
+
+class HorizonsCoverageError(ValueError):
+    """Horizons tables do not cover some observation epochs."""
+
+
+def _split_long(segs, max_days=MAX_WINDOW_DAYS):
+    out = []
+    for t0, t1 in segs:
+        n = max(1, int(np.ceil((t1 - t0) / max_days)))
+        edges = np.linspace(t0, t1, n + 1)
+        out += [(float(a), float(b)) for a, b in zip(edges[:-1], edges[1:])]
+    return out
+
+
 def _query_segments(target, location, segs, step):
     from astropy.time import Time
     fmt = "%Y-%m-%d %H:%M"
     out = []
-    for t0, t1 in segs:
+    for t0, t1 in _split_long(segs):
         a = Time(t0, format="jd", scale="utc").tdb
         b = Time(t1, format="jd", scale="utc").tdb
         out.append(_horizons_vectors(target, location, a.strftime(fmt), b.strftime(fmt), step))
@@ -171,12 +198,39 @@ def _write_cache(path, df, target, center):
         df.to_csv(fh, index=False, float_format="%.16e")
 
 
+def _uncovered(df, need_tdb):
+    """Epochs (rows of `need_tdb`, shape (N,) or (N, k)) not covered by the table."""
+    need = np.asarray(need_tdb, float)
+    need2 = need.reshape(len(need), -1)
+    ok = SegmentSpline(df).covers(need2.ravel()).reshape(need2.shape).all(axis=1)
+    return ~ok
+
+
 def _cached_or_query(path, target, center, jd_utc, need_tdb, refresh, gap_days, pad_days, step):
+    """Vectors covering every epoch: the cache, extended by queries for the epochs it misses.
+
+    `need_tdb` holds the TDB epochs each observation needs, shape (N,) or (N, k) (e.g. reception
+    and emission). Raises `HorizonsCoverageError` if Horizons does not cover them.
+    """
+    jd_utc = np.asarray(jd_utc, float)
+    cache = None
     if path is not None and os.path.exists(path) and not refresh:
-        df = pd.read_csv(path, comment="#")
-        if SegmentSpline(df).covers(need_tdb).all():
-            return df
-    df = _query_segments(target, center, segments(jd_utc, gap_days, pad_days), step)
+        cache = pd.read_csv(path, comment="#")
+        miss = _uncovered(cache, need_tdb)
+        if not miss.any():
+            return cache
+    else:
+        miss = np.ones(len(jd_utc), bool)
+    new = _query_segments(target, center, segments(jd_utc[miss], gap_days, pad_days), step)
+    df = new if cache is None else pd.concat([cache, new], ignore_index=True)
+    df = df.sort_values("jd_tdb").drop_duplicates("jd_tdb").reset_index(drop=True)
+    still = _uncovered(df, need_tdb)
+    if still.any():
+        j = jd_utc[still]
+        raise HorizonsCoverageError(
+            f"JPL Horizons vectors of {target} (centre {center}) do not cover {still.sum()} of {len(jd_utc)} "
+            f"epochs (JD {j.min():.3f} to {j.max():.3f}); the observer or target ephemeris may not "
+            "extend to these dates")
     if path is not None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         _write_cache(path, df, target, center)
@@ -215,9 +269,9 @@ def get_helio(designation, jd_utc, cache_dir=None, step="1h", pad_days=0.5, refr
     jd_utc = np.asarray(jd_utc, float)
     tt = jd_utc + utc_to_tdb_days(jd_utc)
     path = os.path.join(cache_dir, f"horizons_{designation}_helio.csv") if cache_dir else None
-    # needed at emission times (up to ~0.03 d before reception): keep a margin
-    return _cached_or_query(path, unpack_designation(designation), "500@10", jd_utc, tt - 0.05,
-                            refresh, gap_days, pad_days, step)
+    # needed at reception and at emission (up to ~0.03 d earlier): keep a margin
+    return _cached_or_query(path, unpack_designation(designation), "500@10", jd_utc,
+                            np.c_[tt, tt - 0.05], refresh, gap_days, pad_days, step)
 
 
 def get_topo(designation, jd_utc, location="X05", cache_dir=None, step="1h", pad_days=0.5,
@@ -267,8 +321,10 @@ def get_topo_station(designation, jd_utc, station, cache_dir=None, **kw):
     Horizons knows most MPC observatory codes, but not roving or unspecified observers (247, 270)
     and not every space-based code. The station code is tried first; if Horizons rejects it, a
     space-based code is mapped to its spacecraft (`SPACE_OBSERVERS`) and any other code to the
-    geocentre (500). The geocentre's parallax (< 4e-5 au for a ground station) changes the aspect
-    angles by less than 10 arcsec. The table is cached under the station code either way.
+    geocentre (500). The same happens when the vectors for a location do not cover all epochs
+    (e.g. a spacecraft ephemeris that ends). The geocentre's parallax (< 4e-5 au for a ground
+    station) changes the aspect angles by less than 10 arcsec. The table is cached under the
+    station code either way; a fallback replaces the cache file rather than mixing observers.
 
     Returns
     -------
@@ -282,16 +338,24 @@ def get_topo_station(designation, jd_utc, station, cache_dir=None, **kw):
     if "500" not in tries:
         tries.append("500")
     err = None
-    for loc in tries:
+    for i, loc in enumerate(tries):
+        kw_i = dict(kw, refresh=True) if i else kw          # never mix two observers in one cache file
         try:
-            topo = get_topo(designation, jd_utc, location=loc, cache_dir=cache_dir, cache_suffix=str(station), **kw)
+            topo = get_topo(designation, jd_utc, location=loc, cache_dir=cache_dir, cache_suffix=str(station), **kw_i)
+        except HorizonsCoverageError as e:                  # e.g. a spacecraft ephemeris ends
+            if loc == tries[-1]:
+                raise
+            err = e
+            continue
         except Exception as e:      # noqa: BLE001 - only refused sites fall through
             if not _is_bad_site(e):
                 raise
             err = e
             continue
         if loc != str(station):
-            print(f"  station {station}: not a Horizons site, using {loc} "
+            why = ("Horizons vectors incomplete" if isinstance(err, HorizonsCoverageError)
+                   else "not a Horizons site")
+            print(f"  station {station}: {why}, using {loc} "
                   f"({'spacecraft' if loc != '500' else 'geocentre'}) for its {len(np.atleast_1d(jd_utc))} points")
         return topo, loc
     raise err
