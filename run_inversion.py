@@ -68,6 +68,9 @@ def parse(argv=None):
     p.add_argument("--tumbling-check", choices=["densest", "all", "off"], default="densest",
                    help="test for a second period / tumbling after the period search, on the apparition "
                         "with the most points (densest), all data, or not at all")
+    p.add_argument("--tumbling-pmin", type=float, default=None,
+                   help="shortest second period tested [h] (default: min(1 h, P1 / 2), so fast rotators "
+                        "are covered)")
     p.add_argument("--tumbling-pmax", type=float, default=None,
                    help="longest second period tested [h] (default: half the time span of the data used)")
     p.add_argument("--period-device", choices=["cpu", "gpu"], default="cpu",
@@ -267,7 +270,8 @@ def main():
         from lcinv import tumbling
         progress.emit("second-period / tumbling check")
         tumb = tumbling.check(D["t"], D["mag"], sig, D["band_idx"], D["alpha"], a.period or ref["P"],
-                              K1=a.harmonics, pmax_h=a.tumbling_pmax, window=a.tumbling_check,
+                              K1=a.harmonics, pmin_h=a.tumbling_pmin, pmax_h=a.tumbling_pmax,
+                              window=a.tumbling_check,
                               method=a.period_method, device=a.period_device)
         print(tumbling.format_check(tumb))
         tumbling.plot(os.path.join(a.outdir, "fig_second_period.png"), tumb)

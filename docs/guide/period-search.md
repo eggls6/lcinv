@@ -137,8 +137,10 @@ After the period search, `run_inversion.py` tests for both (`lcinv.tumbling`):
    uses every point, `off` skips the test). Detecting a second period needs dense, nearly
    continuous photometry; sparse survey points rarely suffice.
 2. It searches the residuals of the period-search fit at \(P_1\) for a second period \(P_2\),
-   skipping the harmonics of \(P_1\) and its half-frequency alias, between 1 h and half the
-   window length (`--tumbling-pmax`).
+   skipping the harmonics of \(P_1\) and its half-frequency alias, between
+   \(\min(1\,\mathrm{h}, P_1/2)\) and half the window length (`--tumbling-pmin`,
+   `--tumbling-pmax`). Very wide ranges are searched on a coarser grid (at most 400,000 trial
+   periods); the message says so, and narrowing the range restores full resolution.
 3. It compares three fits, all with the group offsets of the period search: \(P_1\) alone;
    \(P_1\) plus harmonics of \(P_2\) (additive, as for a binary); and \(P_1\), \(P_2\) and the
    combination terms \(j f_1 \pm k f_2\) with \(j + k \le 4\) (two-dimensional, as for a tumbler).

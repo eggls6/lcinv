@@ -8,6 +8,7 @@ python run_inversion.py [-h] [--designation DESIGNATION] [--location LOCATION]
                         [--drop-bands DROP_BANDS] [--pmin PMIN] [--pmax PMAX]
                         [--period-method {grouped,full}]
                         [--tumbling-check {densest,all,off}]
+                        [--tumbling-pmin TUMBLING_PMIN]
                         [--tumbling-pmax TUMBLING_PMAX]
                         [--period-device {cpu,gpu}] [--harmonics HARMONICS]
                         [--sys-err SYS_ERR] [--clip-sigma CLIP_SIGMA]
@@ -94,6 +95,7 @@ Steps
 | `--pmax`&nbsp;<code>PMAX</code> | `30.0` | max rotation period searched [h] |
 | `--period-method`&nbsp;<code>PERIOD_METHOD</code> | `grouped` | period search: 'grouped' eliminates the group offsets and evaluates trial periods in batches (fast, default); 'full' fits every offset at every trial period (the method before 0.3.6; same chi2, slow with many station/band groups). One of `grouped`, `full`. |
 | `--tumbling-check`&nbsp;<code>TUMBLING_CHECK</code> | `densest` | test for a second period / tumbling after the period search, on the apparition with the most points (densest), all data, or not at all One of `densest`, `all`, `off`. |
+| `--tumbling-pmin`&nbsp;<code>TUMBLING_PMIN</code> | – | shortest second period tested [h] (default: min(1 h, P1 / 2), so fast rotators are covered) |
 | `--tumbling-pmax`&nbsp;<code>TUMBLING_PMAX</code> | – | longest second period tested [h] (default: half the time span of the data used) |
 | `--period-device`&nbsp;<code>PERIOD_DEVICE</code> | `cpu` | where the grouped period search runs: NumPy on the CPU (default) or JAX on the GPU (double precision). With gpu, the main process sees the GPU even with --device cpu; the likelihood workers keep --worker-device. One of `cpu`, `gpu`. |
 | `--harmonics`&nbsp;<code>HARMONICS</code> | `6` | Fourier harmonics K of the period search (rotation frequency as fundamental) |
@@ -199,4 +201,4 @@ Steps
 | `--worker-device`&nbsp;<code>WORKER_DEVICE</code> | `cpu` | JAX platform of the likelihood pool workers (default cpu; with gpu, all workers share one GPU without preallocation) One of `cpu`, `gpu`, `auto`. |
 | `--worker-threads`&nbsp;<code>WORKER_THREADS</code> | `1` | threads per CPU pool worker (default 1; npool x threads should not exceed the number of physical cores) |
 
-<small>89 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>90 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

@@ -134,7 +134,7 @@ def _commensurate(P1, P2, max_n=4, tol=0.01):
     return None
 
 
-def check(t, mag, sig, band_idx, alpha, P1_h, K1=6, K2=4, order=4, pmin_h=1.0, pmax_h=None,
+def check(t, mag, sig, band_idx, alpha, P1_h, K1=6, K2=4, order=4, pmin_h=None, pmax_h=None,
           oversample=5, gap_days=60.0, window="densest", threshold=THRESHOLD, max_trials=400000,
           method="grouped", device="cpu"):
     """Test the photometry for a second period and for tumbling (module docstring).
@@ -149,8 +149,9 @@ def check(t, mag, sig, band_idx, alpha, P1_h, K1=6, K2=4, order=4, pmin_h=1.0, p
         Harmonics of the main and of the second period.
     order : int
         Highest ``j + k`` of the combination terms.
-    pmin_h, pmax_h : float
-        Range of the second period [h]; default `pmax_h` is half the time span of the window.
+    pmin_h, pmax_h : float, optional
+        Range of the second period [h]. Defaults: `pmin_h` = min(1 h, P1 / 2), so fast rotators
+        are covered; `pmax_h` = half the time span of the window.
     oversample : float
         Frequency grid spacing ``1 / (oversample T)``.
     gap_days : float
@@ -206,10 +207,15 @@ def check(t, mag, sig, band_idx, alpha, P1_h, K1=6, K2=4, order=4, pmin_h=1.0, p
     resid[C.order] = C.yc - b1 @ Xc
 
     pmax_h = 0.5 * T * 24.0 if pmax_h is None else float(pmax_h)
+    pmin_h = min(1.0, 0.5 * P1_h) if pmin_h is None else float(pmin_h)
+    if not 0 < pmin_h < pmax_h:
+        out.update(verdict="not_tested", message=f"empty second-period range ({pmin_h:g} to {pmax_h:g} h)")
+        return out
     fmin, fmax = 24.0 / pmax_h, 24.0 / pmin_h
     df = 1.0 / (oversample * T)
     n_trials = int((fmax - fmin) / df)
-    if n_trials > max_trials:
+    coarse = n_trials > max_trials
+    if coarse:
         df = (fmax - fmin) / max_trials
         n_trials = max_trials
     freqs = np.arange(fmin, fmax, df)
@@ -233,6 +239,15 @@ def check(t, mag, sig, band_idx, alpha, P1_h, K1=6, K2=4, order=4, pmin_h=1.0, p
     two_d = lambda f: np.array(single + _harmonics(tt, f, K2) + _cross(tt, f1, f, order)[0])  # noqa: E731
     # the strongest residual line, with the additive model
     chi_add, fb, b_add = refine(freqs[i], add_cols)
+    # harmonics of fb/k include fb, so a subharmonic fits as well: prefer the highest k * fb that
+    # fits as well as fb (within 2 in rescaled chi2)
+    for k in range(K2, 1, -1):
+        f = k * fb
+        if f <= fmax and not _excluded(np.array([f]), f1, df, K1)[0]:
+            ck = refine(f, add_cols)
+            if (ck[0] - chi_add) / s1 < 2.0:
+                chi_add, fb, b_add = ck
+                break
     nu_add = nu1 - 2 * K2 - 1
     s_add = chi_add / nu_add
     # the strongest line of a tumbler is often a combination j f1 + k f2: try the fundamentals
@@ -267,7 +282,8 @@ def check(t, mag, sig, band_idx, alpha, P1_h, K1=6, K2=4, order=4, pmin_h=1.0, p
                rms_2d=float(np.sqrt(chi_2d / wsum)), red_chi2_single=float(s1),
                amp2=float(comp2.max() - comp2.min()), commensurate=_commensurate(P1_h, P2),
                P2_alternatives_h=alt if dBIC_cross >= threshold else [],
-               n_trials=int(n_trials), df_per_day=float(df),
+               n_trials=int(n_trials), df_per_day=float(df), pmin_h=pmin_h, pmax_h=pmax_h,
+               grid_coarsened=bool(coarse),
                scan=dict(P_h=(24.0 / freqs).tolist(), chi2=c2.tolist()))
     if dBIC_add < threshold:
         out.update(verdict="none", message=f"no significant second period (best P2 = {P2:.4g} h, "
@@ -285,6 +301,9 @@ def check(t, mag, sig, band_idx, alpha, P1_h, K1=6, K2=4, order=4, pmin_h=1.0, p
                            "blend, or the main period is wrong")
     if out.get("commensurate") and out["verdict"] != "none":
         out["message"] += f"; P2/P1 is close to {out['commensurate']}, which may also mean an alias"
+    if coarse:
+        out["message"] += (f"; the frequency grid was coarsened to {max_trials} trials (narrow the range with "
+                           "--tumbling-pmin/--tumbling-pmax for full resolution)")
     return out
 
 

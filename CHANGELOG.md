@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.10
+
+### Added
+
+- `--tumbling-pmin`: shortest second period tested. The default is now min(1 h, P1 / 2)
+  instead of a fixed 1 h, so fast rotators (P1 of minutes) are covered.
+
+### Fixed
+
+- The second-period check could report twice the true P2 (a subharmonic fits as well when P2 has
+  several harmonics); it now prefers the highest frequency that fits as well.
+- Very wide second-period ranges, searched on a coarser grid, are now reported as such.
+
 ## 0.3.9
 
 ### Added

@@ -105,3 +105,19 @@ def test_literature_tumbling_flags(tmp_path):
     (sb / "45.json").write_text(json.dumps({"phys_par": [{"name": "rot_per", "value": "5.699",
                                                            "notes": "PARAMETERS OK"}]}))
     assert physpriors.literature_tumbling("45", cache_dir=str(tmp_path / "pp"), sbdb_dir=str(sb)) == []
+
+
+def test_fast_rotator_second_period():
+    """P1 = 0.4 h with a P2 of 0.3 h: found with the default range (min(1 h, P1/2))."""
+    rng = np.random.default_rng(7)
+    t = np.concatenate([2460000.0 + n + 0.6 + np.arange(0, 0.12, 0.5 / 1440) for n in range(6)])
+    N = len(t)
+    g = np.zeros(N, int)
+    f1, f2 = 24 / 0.4, 24 / 0.3
+    m = 0.3 * np.cos(4 * np.pi * f1 * (t - t[0])) + 0.1 * np.cos(2 * np.pi * f2 * (t - t[0])) + rng.normal(0, 0.01, N)
+    c = tb.check(t, m, np.full(N, 0.01), g, np.full(N, 8.0), 0.4, K1=3, K2=2)
+    assert c["pmin_h"] == pytest.approx(0.2) and c["verdict"] == "second_period" and abs(c["P2_h"] - 0.3) < 0.002
+    c1 = tb.check(t, m, np.full(N, 0.01), g, np.full(N, 8.0), 0.4, K1=3, K2=2, pmin_h=1.0)
+    assert c1["verdict"] == "none"                     # the old fixed 1 h limit misses it
+    c2 = tb.check(t, m, np.full(N, 0.01), g, np.full(N, 8.0), 0.4, K1=3, K2=2, pmin_h=5.0, pmax_h=2.0)
+    assert c2["verdict"] == "not_tested"
