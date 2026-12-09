@@ -133,6 +133,12 @@ def main(argv=None):
     else:
         print("period: full search (no literature period, or --period-source search)")
     info["period"] = per
+    flags = physpriors.literature_tumbling(num, cache_dir=os.path.join(a.data_dir, "physpriors"),
+                                           sbdb_dir=os.path.join(a.data_dir, "sbdb"))
+    if flags:
+        print("WARNING: the literature flags this target as a possible tumbler (non-principal-axis "
+              "rotation), which lcinv does not model:\n  " + "\n  ".join(flags))
+    info["literature_tumbling"] = flags
 
     # 4. + 5. the pipeline
     common = a.common_args

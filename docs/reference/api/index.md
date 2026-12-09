@@ -3,7 +3,7 @@
 lcinv is a set of command-line scripts on top of an importable package. Everything the scripts do
 is available from Python: preparing data, the period search, the likelihoods of all three models,
 the samplers, the shape reconstruction and the reports. These pages are generated from the
-docstrings and signatures of lcinv 0.3.8.
+docstrings and signatures of lcinv 0.3.9.
 
 Run Python from the repository folder, put it on the path (`PYTHONPATH=/path/to/lcinv`), or install it with `pip install -e .`.
 Import `lcinv.jaxenv` and call its setup before anything imports JAX if you need to choose the
@@ -27,6 +27,7 @@ device; the scripts do this through `--device`.
 | Finished runs | [`lcinv.rebuild`](rebuild.md), [`lcinv.plots`](plots.md) |
 | Devices | [`lcinv.jaxenv`](jaxenv.md) |
 | Progress output | [`lcinv.progress`](progress.md) |
+| Second period, tumbling | [`lcinv.tumbling`](tumbling.md) |
 
 ## A minimal session
 

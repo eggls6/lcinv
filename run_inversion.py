@@ -65,6 +65,11 @@ def parse(argv=None):
                    help="period search: 'grouped' eliminates the group offsets and evaluates trial periods "
                         "in batches (fast, default); 'full' fits every offset at every trial period "
                         "(the method before 0.3.6; same chi2, slow with many station/band groups).")
+    p.add_argument("--tumbling-check", choices=["densest", "all", "off"], default="densest",
+                   help="test for a second period / tumbling after the period search, on the apparition "
+                        "with the most points (densest), all data, or not at all")
+    p.add_argument("--tumbling-pmax", type=float, default=None,
+                   help="longest second period tested [h] (default: half the time span of the data used)")
     p.add_argument("--period-device", choices=["cpu", "gpu"], default="cpu",
                    help="where the grouped period search runs: NumPy on the CPU (default) or JAX on the "
                         "GPU (double precision). With gpu, the main process sees the GPU even with "
@@ -257,6 +262,16 @@ def main():
     abp = per.ab_prior_from_amplitude(amp, amp_err, float(np.mean(D["alpha"])), m_slope=a.amp_phase_slope)
     plots.periodogram(os.path.join(a.outdir, "fig_periodogram.png"), P, chi2, nu, ref,
                       per.local_minima(P, chi2, n=6))
+    tumb = None
+    if a.tumbling_check != "off":
+        from lcinv import tumbling
+        progress.emit("second-period / tumbling check")
+        tumb = tumbling.check(D["t"], D["mag"], sig, D["band_idx"], D["alpha"], a.period or ref["P"],
+                              K1=a.harmonics, pmax_h=a.tumbling_pmax, window=a.tumbling_check,
+                              method=a.period_method, device=a.period_device)
+        print(tumbling.format_check(tumb))
+        tumbling.plot(os.path.join(a.outdir, "fig_second_period.png"), tumb)
+        tumb = {k: v for k, v in tumb.items() if k != "scan"}
     range_warn = [] if a.search_window else per.range_warnings(P, chi2, nu, a.pmin, ref["red_chi2"])
     P0 = a.period if a.period else ref["P"]
     sP = a.period_sigma if a.period_sigma else 0.5 * (ref["P_hi"] - ref["P_lo"])
@@ -454,7 +469,7 @@ def main():
                        chi2_per_point=q(ens["chi2"] / len(D["t"])),
                        **({"c_lambert": q(np.exp(post[:, 4]))} if a.fit_cl else {}),
                        **({"tau0": q(np.exp(post[:, M.i_tau]))} if a.fit_tau else {})),
-        fit_quality=fq, cohesion=coh, inertia=inertia, model="convex", data_fingerprint=fitstats.data_fingerprint(D),
+        fit_quality=fq, cohesion=coh, inertia=inertia, tumbling=tumb, model="convex", data_fingerprint=fitstats.data_fingerprint(D),
         absolute=absolute, absolute_priors=spec.to_dict() if spec is not None else None,
         clipped_epochs=clipped,
         line_of_sight_lonlat=[float(los_l), float(los_b)],

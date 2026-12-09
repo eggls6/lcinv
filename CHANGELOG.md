@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.9
+
+### Added
+
+- Second-period / tumbling diagnostic (`lcinv.tumbling`), run after the period search of
+  `run_inversion.py`: the residuals at P1 are searched for a second period, and fits with P2
+  added independently (binary-like) and with the combination frequencies j f1 +- k f2
+  (tumbler-like) are compared with a rescaled BIC that accounts for the frequency search. Verdict
+  `none`, `second_period` or `tumbling` in the log, `summary["tumbling"]`, the batch summary and
+  `fig_second_period.png`. `--tumbling-check {densest,all,off}` (default: the apparition with
+  the most points) and `--tumbling-pmax`. Checked on simulated lightcurves of a free-rotating
+  triaxial ellipsoid (principal-axis: none; short-axis-mode tumbling: tumbling).
+- `run_target.py` warns when the cached JPL SBDB (LCDB) or SsODNet spin records mention
+  tumbling (`lcinv.physpriors.literature_tumbling`, best effort).
+
 ## 0.3.8
 
 ### Fixed

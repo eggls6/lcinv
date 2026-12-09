@@ -124,6 +124,47 @@ python run_target.py 45 --period-method full        # the original fit, e.g. for
 The other way to save time is to search less: a narrow `--window` around a precise literature
 period (`run_target.py`), or `--search-window` with `--period` (below).
 
+## Second period and tumbling
+
+lcinv models rotation about one fixed axis with one period. A **tumbling** (non-principal-axis)
+asteroid has two fundamental frequencies, and its lightcurve contains lines at the combination
+frequencies \(j f_1 + k f_2\) (Kaasalainen 2001; Pravec et al. 2005). A **binary** with mutual
+events, or a second object in the aperture, adds an independent periodic signal instead.
+
+After the period search, `run_inversion.py` tests for both (`lcinv.tumbling`):
+
+1. It uses the apparition with the most points (`--tumbling-check densest`, the default; `all`
+   uses every point, `off` skips the test). Detecting a second period needs dense, nearly
+   continuous photometry; sparse survey points rarely suffice.
+2. It searches the residuals of the period-search fit at \(P_1\) for a second period \(P_2\),
+   skipping the harmonics of \(P_1\) and its half-frequency alias, between 1 h and half the
+   window length (`--tumbling-pmax`).
+3. It compares three fits, all with the group offsets of the period search: \(P_1\) alone;
+   \(P_1\) plus harmonics of \(P_2\) (additive, as for a binary); and \(P_1\), \(P_2\) and the
+   combination terms \(j f_1 \pm k f_2\) with \(j + k \le 4\) (two-dimensional, as for a tumbler).
+   The comparison uses a BIC with the \(\chi^2\) rescaled by the reduced \(\chi^2\) of the
+   simpler fit, and charges the search over many trial periods.
+
+The verdict, in the log, `summary["tumbling"]` and the batch summary (`tumbling_verdict`, `P2_h`):
+
+| Verdict | Meaning |
+|---|---|
+| `none` | no significant second period |
+| `second_period` | an independent second period, fitted as well without combination terms: a binary with mutual events, a blend, or the main period is wrong |
+| `tumbling` | a second period whose combination frequencies are needed: possible tumbling. The single-axis shape and pole are not reliable |
+| `not_tested` | too few points or too short a window |
+
+`fig_second_period.png` shows the residual periodogram. For `tumbling`, \(P_2\) is ambiguous: the
+periods of \(|f_2 \pm j f_1|\) generate the same combination frequencies and are listed as
+equivalent alternatives. The test is a screen, not a tumbling model. A tumbler with a weak
+second signal, or data too sparse to phase two periods, can pass as `none`. On simulated
+lightcurves of a triaxial ellipsoid in free rotation it returns `none` for principal-axis rotation
+and `tumbling` for short-axis-mode tumbling.
+
+`run_target.py` also looks for a tumbling flag (tumbling, NPA, PAR) in the cached JPL SBDB
+period entries (from the Lightcurve Database) and the SsODNet spin solutions, and warns if one is
+found. The field names of these services are not standardised, so a missing flag proves nothing.
+
 ## Data spanning several apparitions
 
 Over a baseline of \(N = T/P\) rotations, periods \(P^2/T\) apart differ by exactly one rotation

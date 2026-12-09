@@ -513,6 +513,55 @@ def resolve(a, D, designation=None, log=print):
     return spec
 
 
+_TUMBLING = re.compile(r"tumbl|\bNPA\b|non[- ]?principal|\bPAR\b", re.IGNORECASE)
+
+
+def literature_tumbling(designation, cache_dir="data/physpriors", sbdb_dir="data/sbdb"):
+    """Best-effort search of the cached literature records for a tumbling flag.
+
+    Scans the text fields of the JPL SBDB ``rot_per`` entries (from the LCDB, which marks
+    tumblers ``T``/``NPA``/``PAR`` in its notes) and of the SsODNet ssoCard spin solutions for
+    'tumbling', 'NPA', 'PAR' or 'non-principal'. Only files that `literature_period` already
+    cached are read; nothing is downloaded. The field names of these services are not
+    standardised, so a missing flag does not mean the target is a principal-axis rotator.
+
+    Returns
+    -------
+    list of str
+        Matching text snippets with their source (empty if none).
+    """
+    hits = []
+
+    def scan(obj, source):
+        if isinstance(obj, dict):
+            for v in obj.values():
+                scan(v, source)
+        elif isinstance(obj, list):
+            for v in obj:
+                scan(v, source)
+        elif isinstance(obj, str) and _TUMBLING.search(obj):
+            hits.append(f"{source}: {obj.strip()[:120]}")
+
+    try:
+        from lcinv.mpc import mpc_designation
+        path = os.path.join(sbdb_dir, mpc_designation(designation).replace(" ", "_") + ".json")
+        if os.path.exists(path):
+            for p in json.load(open(path)).get("phys_par", []) or []:
+                if p.get("name") == "rot_per":
+                    scan(p, "JPL SBDB rot_per")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        name = target_name(designation)
+        path = os.path.join(cache_dir, f"ssodnet_ssocard_{_slug(name)}.json")
+        if os.path.exists(path):
+            card = json.load(open(path))
+            scan((card or {}).get("parameters", {}).get("physical", {}).get("spins", []), "SsODNet spins")
+    except Exception:  # noqa: BLE001
+        pass
+    return sorted(set(hits))
+
+
 def literature_period(designation, damit_models=None, cache_dir="data/physpriors", sbdb_dir="data/sbdb",
                       sources=("damit", "ssodnet", "sbdb"), log=print):
     """Rotation period [h] of a target from the literature, used to centre the period search.

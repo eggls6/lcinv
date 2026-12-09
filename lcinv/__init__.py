@@ -32,7 +32,7 @@ Devices
 
 Documentation: https://eggls6.github.io/lcinv/
 """
-__version__ = "0.3.8"
+__version__ = "0.3.9"
 
 import os as _os
 

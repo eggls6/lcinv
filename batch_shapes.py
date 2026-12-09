@@ -413,6 +413,10 @@ def collect(row, tdir, cfg):
             out.update(inertia_angle_deg=ine["angle_deg"][1],
                        frac_spin_max_inertia=ine["frac_nearest"]["max"],
                        inertia_warning=bool(ine.get("warning")))
+        tb = s.get("tumbling") or {}
+        if tb:
+            out.update(tumbling_verdict=tb.get("verdict"), P2_h=tb.get("P2_h"),
+                       tumbling_dBIC_add=tb.get("dBIC_add"), tumbling_dBIC_cross=tb.get("dBIC_cross"))
         ab = s.get("absolute") or {}
         if ab:
             out.update(H_V_eff=ab["H_V_eff"][1], D_eff_km=ab["D_eff_km"][1], D_eff_lo_km=ab["D_eff_km"][0],

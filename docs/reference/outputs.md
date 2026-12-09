@@ -79,6 +79,11 @@ reference time).
 with the fitted diameter, `diameter_km` holds its percentiles and `diameter_source` is
 `"fitted (D_vol posterior)"`. See [Cohesion and size](../guide/physics.md).
 
+`tumbling`: the second-period / tumbling test: `verdict` (`none`, `second_period`, `tumbling`,
+`not_tested`), `message`, `P2_h`, `P2_alternatives_h`, `dBIC_add`, `dBIC_cross`, the rms of the
+three fits, and the data window used. See
+[Second period and tumbling](../guide/period-search.md#second-period-and-tumbling).
+
 `inertia`: the principal-axis check of the posterior shapes (uniform density): `n`, `angle_deg`
 (percentiles 16, 50, 84), `frac_nearest` (`max`, `intermediate`, `min`), `moments_median`,
 `maxlike`, `warning`, `note`. See [Principal-axis check](../guide/global-inversion.md#principal-axis-check).
