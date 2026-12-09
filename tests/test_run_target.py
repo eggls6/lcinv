@@ -194,3 +194,31 @@ def test_long_windows_are_split_and_coverage_checked(tmp_path, monkeypatch):
     topo, used = ephem.get_topo_station("Y", jd, "C51", cache_dir=str(tmp_path / "b"))
     assert used == "500"
     assert ephem.SegmentSpline(topo).covers(jd + ephem.utc_to_tdb_days(jd)).all()
+
+
+def test_plot_geometry_uses_the_right_station_table():
+    """Dense plotting epochs on a night observed by the second station must not use the first
+    station's table (0.3.10: 'epoch(s) outside the Horizons tables' after sampling)."""
+    import numpy as np
+    import pandas as pd
+    from lcinv import ephem, setup_data
+
+    def table(t0, t1, offset):
+        t = np.arange(t0, t1, 1 / 24)
+        return pd.DataFrame(dict(jd_tdb=t, x=offset + 0.01 * (t - t0), y=0.5 + 0 * t, z=0.0 * t))
+
+    helio = table(2457000.0, 2457003.0, 1.2)
+    topo = {"A": table(2457000.0, 2457001.0, 0.2), "B": table(2457002.0, 2457003.0, 0.25)}
+    epA = 2457000.4 + np.arange(5) * 0.01
+    epB = 2457002.4 + np.arange(5) * 0.01
+    gA, gB = ephem.geometry(epA, helio, topo["A"]), ephem.geometry(epB, helio, topo["B"])
+    keys = ("t_emit", "e_sun", "e_obs", "r", "delta", "alpha")
+    geo = {k: np.concatenate([gA[k], gB[k]]) for k in keys}
+    df = pd.DataFrame(dict(epoch=np.r_[epA, epB], stn=["A"] * 5 + ["B"] * 5))
+    D = dict(df=df, geo=geo, t=geo["t_emit"], helio=helio, topo=topo, geo_from_file=np.zeros(10, bool))
+    jd = np.linspace(2457002.39, 2457002.45, 50)          # night B, outside table A
+    out = setup_data.plot_geometry(D, jd)
+    ref = ephem.geometry(jd, helio, topo["B"])
+    assert np.allclose(out["delta"], ref["delta"]) and np.allclose(out["alpha"], ref["alpha"])
+    far = setup_data.plot_geometry(D, np.array([2457001.5]))   # between the nights: no table covers it
+    assert np.isfinite(far["delta"]).all()

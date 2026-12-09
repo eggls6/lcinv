@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.11
+
+### Fixed
+
+- `epoch(s) outside the Horizons tables` after sampling, when the data come from several
+  stations: the model curves for the figures used the first station's Horizons table for every
+  night. `lcinv.setup_data.plot_geometry` now uses the table of the station that observed the
+  night (or any table that covers the epochs), and interpolates the data's own geometry where
+  none does.
+
 ## 0.3.10
 
 ### Added

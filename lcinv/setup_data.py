@@ -310,8 +310,10 @@ def dense_epochs(jd_lo, jd_hi, P_h, n_min=300, per_rotation=48, n_max=6000):
 def plot_geometry(D, jd):
     """Geometry at arbitrary epochs, for plotting.
 
-    With several observer tables the first station's is used; the differences are far below
-    plotting resolution.
+    Each epoch uses the observer table of the station of the nearest data point if that table
+    covers it, else any station table that does; epochs no Horizons table covers (and data
+    with their own geometry) are interpolated from the data points' geometry. The differences
+    between stations are far below plotting resolution.
 
     Parameters
     ----------
@@ -328,23 +330,30 @@ def plot_geometry(D, jd):
     jd = np.asarray(jd, float)
     topo = D.get("topo")
     gff = np.asarray(D.get("geo_from_file", np.zeros(len(D["t"]), bool)), bool)
-    if topo is not None and not gff.any():
-        if isinstance(topo, dict):
-            topo = next(iter(topo.values()))
-        return ephem.geometry(jd, D["helio"], topo)
-    # file geometry (or a mix): interpolate the data's own vectors where the nearest point has
-    # file geometry, use Horizons elsewhere
     ep = np.asarray(D["df"]["epoch"].values, float)
     o = np.argsort(ep)
     near = o[np.clip(np.searchsorted(ep[o], jd), 0, len(ep) - 1)]
     out = _interp_geometry(D, jd)
-    if topo is not None and not gff[near].all():
-        if isinstance(topo, dict):
-            topo = next(iter(topo.values()))
-        m = ~gff[near]
-        gh = ephem.geometry(jd[m], D["helio"], topo)
-        for k in out:
-            out[k][m] = gh[k]
+    if topo is None or D.get("helio") is None:
+        return out
+    tables = topo if isinstance(topo, dict) else {None: topo}
+    tt = jd + ephem.utc_to_tdb_days(jd)
+    hs = ephem.SegmentSpline(D["helio"])
+    todo = ~gff[near] & hs.covers(tt) & hs.covers(tt - 0.05)
+    stn_near = (np.asarray(D["df"]["stn"].astype(str).values)[near] if "stn" in D["df"].columns
+                else np.full(len(jd), None, object))
+    for first_pass in (True, False):
+        for key, tab in tables.items():
+            if not todo.any():
+                break
+            m = todo & ephem.SegmentSpline(tab).covers(tt)
+            if first_pass and key is not None:
+                m &= stn_near == str(key)
+            if m.any():
+                gh = ephem.geometry(jd[m], D["helio"], tab)
+                for k in out:
+                    out[k][m] = gh[k]
+                todo &= ~m
     return out
 
 
