@@ -18,7 +18,9 @@ python run_target.py 3200 --stations X05,T08 --period-source search
    Rubin only. NEOWISE (C51) is always dropped in absolute mode.
 2. **Published lightcurves.** Everything DAMIT has for the object, cached in `data/damit/`:
    dense and sparse lightcurves, de-duplicated against the MPC data, plus the DAMIT models (see
-   [DAMIT lightcurves and models](damit.md)). `--no-damit` switches this off.
+   [DAMIT lightcurves and models](damit.md)). `--no-damit` switches this off. Lightcurves
+   that are in neither (papers, PDS, ALCDEF) can be added with `--extra-data FILE ...`
+   ([Lightcurves from the literature](input-data.md#lightcurves-from-the-literature)).
 3. **Period.** The rotation period that centres the search is taken from, in this order, the DAMIT
    models, the SsODNet spin solutions, or the JPL SBDB (LCDB). It is searched within
    ±`--window` (5 %). Without a literature period, or with `--period-source search`, the full

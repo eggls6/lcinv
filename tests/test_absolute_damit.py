@@ -4,6 +4,7 @@ import os
 import sys
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -411,3 +412,20 @@ def test_hybrid_density_same_with_dense_solver(absolute):
         vals.append((float(M.logdensity(jnp.asarray(x))), np.asarray(M.grad(jnp.asarray(x)))))
     assert abs(vals[0][0] - vals[1][0]) < 1e-6 * max(1.0, abs(vals[0][0]))
     assert np.allclose(vals[0][1], vals[1][1], rtol=1e-5, atol=1e-5)
+
+
+def test_literature_lightcurve_file_groups(tmp_path):
+    """A plain lightcurve file with stn, calib=relative and a per-lightcurve band label: each
+    lightcurve is its own group with a free offset, at its station, in its filter."""
+    from lcinv import setup_data
+    n = 12
+    t = 2457058.6 + np.arange(n) * 0.01
+    rows = dict(epoch=t, band=["SOAR-20150205"] * 6 + ["SOAR-20150206"] * 6, phot_band="r", mag=20 + 0.1 * np.sin(t),
+                rmsmag=0.03, stn="I33", calib="relative", t_emit=t - 0.0002, sun_x=1.0, sun_y=0.1, sun_z=0.0,
+                obs_x=0.03, obs_y=0.02, obs_z=0.0)
+    p = tmp_path / "manos.csv"
+    pd.DataFrame(rows).to_csv(p, index=False)
+    D = setup_data.prepare(str(p), "2015 BM510", cache_dir=str(tmp_path))
+    meta = absphot.group_metadata(D)
+    assert [m["label"] for m in meta] == ["SOAR-20150205", "SOAR-20150206"]
+    assert all(m["station"] == "I33" and m["relative"] and m["band"] == "r" for m in meta)

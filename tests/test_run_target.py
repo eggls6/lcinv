@@ -6,6 +6,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -73,9 +74,18 @@ def test_run_target_dry_run(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(physpriors, "ssodnet_ssocard", lambda *a, **k: {})
     monkeypatch.setattr(bs, "size_for", lambda row, cfg: {})
     out = str(tmp_path / "res")
-    rc = run_target.main(["566130", "--outroot", out, "--data-dir", str(tmp_path / "data"), "--hybrid", "--dry-run"])
+    extra = tmp_path / "manos.csv"
+    extra.write_text("epoch,band,phot_band,mag,rmsmag,stn,calib\n2459000.5,SOAR-20150205,r,20.1,0.03,I33,relative\n")
+    bad = tmp_path / "bad.csv"
+    bad.write_text("epoch,band,mag,rmsmag\n2459000.5,r,20.1,0.03\n")
+    with pytest.raises(SystemExit, match="stn"):
+        run_target.main(["566130", "--outroot", out, "--data-dir", str(tmp_path / "data"), "--dry-run",
+                         "--extra-data", str(bad)])
+    rc = run_target.main(["566130", "--outroot", out, "--data-dir", str(tmp_path / "data"), "--hybrid", "--dry-run",
+                          "--extra-data", str(extra)])
     txt = capsys.readouterr().out
     assert rc == 0
+    assert "manos.csv" in next(l for l in txt.splitlines() if "run_inversion.py" in l)
     assert "period: 7.81323 h (DAMIT model 101)" in txt
     inv = next(l for l in txt.splitlines() if "run_inversion.py" in l)
     assert "566130_ades.csv" in inv and "lightcurves_lcinv.csv" in inv and "--absolute" in inv and "--pmin" in inv

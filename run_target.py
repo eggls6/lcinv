@@ -49,6 +49,10 @@ def parse(argv=None):
                    help="use only these MPC station codes, e.g. 'X05' or 'X05,T08,I41' (default: all)")
     g.add_argument("--refresh-data", action="store_true", help="download the data again")
     g.add_argument("--ades-version", default="2022", choices=["2017", "2022"], help="MPC ADES version")
+    g.add_argument("--extra-data", nargs="+", default=[], metavar="FILE",
+                   help="further lightcurve files (plain CSV with epoch, band, mag, rmsmag, stn and optionally "
+                        "calib=relative, phot_band, exptime), e.g. published lightcurves that are not in the MPC "
+                        "or DAMIT; see the input-data guide")
     g = p.add_argument_group("period")
     g.add_argument("--period-h", type=float, default=None, help="rotation period to centre the search [h]")
     g.add_argument("--period-source", choices=["auto", "damit", "ssodnet", "sbdb", "search"], default="auto",
@@ -113,7 +117,15 @@ def main(argv=None):
             print(f"DAMIT: {e}")
         except Exception as e:  # noqa: BLE001
             print(f"DAMIT unavailable: {str(e)[:200]}")
-    if ades is None and not info.get("damit", {}).get("n_points_kept"):
+    for p in a.extra_data:
+        try:
+            bs.check_extra_file(os.path.abspath(p))
+        except ValueError as e:
+            raise SystemExit(str(e))
+    if a.extra_data:
+        info["extra_data"] = [os.path.abspath(p) for p in a.extra_data]
+        print("extra lightcurve file(s): " + ", ".join(info["extra_data"]))
+    if ades is None and not info.get("damit", {}).get("n_points_kept") and not a.extra_data:
         raise SystemExit(f"{a.target}: no photometry from the MPC or DAMIT")
 
     # 3. period
@@ -166,7 +178,7 @@ def main(argv=None):
                        inversion_args=(a.inversion_args + inv_extra).strip(), hybrid_args=a.hybrid_args, timeout_h=a.timeout_h,
                        quiet=a.quiet, progress_interval=a.progress_interval,
                        refresh_data=False, force=a.force, dry_run=a.dry_run,
-                       sbdb_dir=os.path.join(a.data_dir, "sbdb"))
+                       sbdb_dir=os.path.join(a.data_dir, "sbdb"), extra_data=info.get("extra_data", []))
     if a.dry_run:
         return 0
     r = res[res["num"].map(bs.safe_name) == name].iloc[-1].to_dict()

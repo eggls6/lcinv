@@ -133,6 +133,36 @@ def find_data(row, patterns, column=None):
     return None
 
 
+EXTRA_REQUIRED = ("epoch", "band", "mag", "rmsmag", "stn")
+
+
+def check_extra_file(path):
+    """Raise ValueError unless `path` is a plain lightcurve CSV usable next to ADES data: the
+    plain-file columns plus ``stn`` (MPC observatory code of each row)."""
+    if not os.path.exists(path):
+        raise ValueError(f"extra lightcurve file not found: {path}")
+    cols = [c.strip() for c in pd.read_csv(path, nrows=0).columns]
+    missing = [c for c in EXTRA_REQUIRED if c not in cols]
+    if missing:
+        raise ValueError(f"{path}: missing column(s) {', '.join(missing)}; extra lightcurve files need "
+                         f"{', '.join(EXTRA_REQUIRED)} (and optionally calib, phot_band, exptime); see the "
+                         "input-data guide, 'Lightcurves from the literature'")
+
+
+def extra_files(row, cfg):
+    """Extra plain lightcurve files of a target: the row's ``extra_data`` column (';'-separated)
+    and ``cfg['extra_data']``; each is checked with `check_extra_file`."""
+    out = []
+    v = row.get("extra_data") if hasattr(row, "get") else None
+    if isinstance(v, str) and v.strip():
+        out += [x.strip() for x in v.split(";") if x.strip()]
+    out += list(cfg.get("extra_data") or [])
+    out = [os.path.abspath(os.path.expanduser(p)) for p in out]
+    for p in out:
+        check_extra_file(p)
+    return out
+
+
 # ------------------------------------------------------------------------------ one target
 class StepFailed(RuntimeError):
     """A pipeline step of one target failed; the batch continues with the next target."""
@@ -529,6 +559,14 @@ def process(row, cfg, pos=None):
             rec["n_damit_files"] = len(dfiles)
             data = ([data] if data else []) + dfiles
             data = data[0] if len(data) == 1 else (data or None)
+        try:
+            extra = extra_files(row, cfg)
+        except ValueError as e:
+            raise StepFailed(str(e))
+        if extra:
+            data = ([data] if isinstance(data, str) else list(data or [])) + extra
+            print(f"[{row['num']}] extra lightcurve file(s): " + ", ".join(extra), flush=True)
+            rec["n_extra_files"] = len(extra)
         if data is None:
             raise StepFailed("no photometry file found (check --data-pattern / --data-column, "
                              "or use --download / --damit)")
@@ -601,7 +639,7 @@ DEFAULTS = dict(outroot="results/batch", data_pattern=("data/{num}_ades.csv", "d
                 complexity_args="--lmax 3 4 6 8 --tau0 0.6 1.2", compare=True,
                 refresh_data=False, ades_version="2022", force=False, dry_run=False, query=None, limit=None, only=None,
                 damit=False, damit_dir="data/damit", absolute=False, blind_search=False, quiet=False,
-                progress_interval=300.0)
+                progress_interval=300.0, extra_data=())
 
 
 def run_batch(df, **kw):

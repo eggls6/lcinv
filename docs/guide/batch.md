@@ -26,6 +26,7 @@ Any pandas-readable table: CSV, Parquet, Feather, pickle or Excel.
 | `albedo_assumed` | no | used with `--albedo-from-table` |
 | `a`, `b` | no | with `--ab-from-table`, a/b is the lower bound of the a/b prior |
 | `file` / `path` | no | per-row photometry path, with `--data-column` |
+| `extra_data` | no | further lightcurve files (`;`-separated), e.g. published lightcurves; see [Lightcurves from the literature](input-data.md#lightcurves-from-the-literature) |
 
 All other columns are carried through to `batch_summary.csv` unchanged.
 

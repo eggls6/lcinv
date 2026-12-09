@@ -89,6 +89,39 @@ Rows in `--drop-bands` (default `u`) are removed. The designation is required fo
 `--designation K03Q21N` (packed MPC form) or a number such as `--designation 91984`. The
 observer is `--location` (default `X05`, Rubin).
 
+## Lightcurves from the literature
+
+Dense lightcurves published in papers, PDS archives or the ALCDEF database are usually neither
+in the MPC (whose photometry comes with astrometry) nor in DAMIT (which holds lightcurves of
+asteroids with a shape model). Add them as plain CSV files next to the ADES data:
+
+```bash
+python run_target.py 2015BM510 --extra-data manos_2015BM510.csv
+```
+
+The file needs the plain-file columns plus the observatory code of every row:
+
+```text
+epoch,band,phot_band,mag,rmsmag,stn,calib,exptime
+2457058.61234,SOAR-20150205,r,21.312,0.031,I33,relative,60
+2457058.61301,SOAR-20150205,r,21.287,0.030,I33,relative,60
+```
+
+| Column | Required | Meaning |
+|---|---|---|
+| `epoch` | yes | JD (UTC) at the observer, mid-exposure. If the source gives light-time corrected epochs, add the light time back |
+| `band` | yes | the **group label**: one label per lightcurve, e.g. `SOAR-20150205`. Each label gets its own offset |
+| `mag`, `rmsmag` | yes | magnitude and 1-sigma error; relative (differential) magnitudes are fine with `calib = relative` |
+| `stn` | yes | MPC observatory code (e.g. `I33` SOAR, `W86` LCO Cerro Tololo B); used for the Horizons geometry and the calibration prior |
+| `calib` | no | `relative`: the lightcurve's offset is free (no information on H); otherwise the station's calibration prior applies |
+| `phot_band` | no | the filter (`r`, `V`, `R`, ...), for the colour terms in absolute mode; default: `band` |
+| `exptime` | no | exposure time [s], for [exposure smearing](smearing.md) |
+
+For a batch, put the files in an `extra_data` column of the target table (several separated by
+`;`). The files are checked before the run starts; a missing column stops it with a message.
+Relative lightcurves constrain the period, pole and shape but not \(H\) or the size; mark
+them `relative` unless the magnitudes are calibrated to a standard system.
+
 ## Geometry and the Horizons cache
 
 The first run of a target queries JPL Horizons (through astroquery) for heliocentric and

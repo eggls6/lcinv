@@ -5,7 +5,8 @@
 ```text
 python run_target.py [-h] [--outroot OUTROOT] [--data-dir DATA_DIR]
                      [--no-damit] [--stations STATIONS] [--refresh-data]
-                     [--ades-version {2017,2022}] [--period-h PERIOD_H]
+                     [--ades-version {2017,2022}]
+                     [--extra-data FILE [FILE ...]] [--period-h PERIOD_H]
                      [--period-source {auto,damit,ssodnet,sbdb,search}]
                      [--window WINDOW] [--relative] [--hybrid] [--binary]
                      [--complexity] [--npool NPOOL] [--device {cpu,gpu}]
@@ -70,6 +71,7 @@ Re-running continues where it stopped (finished stages are skipped); --force rer
 | `--stations`&nbsp;<code>STATIONS</code> | – | use only these MPC station codes, e.g. 'X05' or 'X05,T08,I41' (default: all) |
 | `--refresh-data` | off | download the data again |
 | `--ades-version`&nbsp;<code>ADES_VERSION</code> | `2022` | MPC ADES version One of `2017`, `2022`. |
+| `--extra-data`&nbsp;<code>FILE [...]</code> | `` | further lightcurve files (plain CSV with epoch, band, mag, rmsmag, stn and optionally calib=relative, phot_band, exptime), e.g. published lightcurves that are not in the MPC or DAMIT; see the input-data guide |
 
 ## Period
 
@@ -104,4 +106,4 @@ Re-running continues where it stopped (finished stages are skipped); --force rer
 | `--quiet` | off | no progress output: only the outcome of each target and the summary (the full output is always in &lt;outroot&gt;/&lt;target&gt;/pipeline.log) |
 | `--progress-interval`&nbsp;<code>S</code> | `300.0` | when the output is not a terminal (log file, nohup, --jobs &gt; 1): print the status at most every S seconds within a stage |
 
-<small>27 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>
+<small>28 options. Generated from the argparse definition by `tools/gen_cli_docs.py`.</small>

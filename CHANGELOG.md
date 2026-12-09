@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.13
+
+### Added
+
+- `run_target.py --extra-data FILE ...` and an `extra_data` column for batch tables: further
+  lightcurve files, e.g. published lightcurves that are neither in the MPC nor in DAMIT. Plain
+  CSV with `epoch`, `band` (one label per lightcurve), `mag`, `rmsmag`, `stn` and optionally
+  `calib = relative`, `phot_band`, `exptime`; the files are checked before the run.
+- Input-data guide: "Lightcurves from the literature".
+
 ## 0.3.12
 
 ### Fixed
